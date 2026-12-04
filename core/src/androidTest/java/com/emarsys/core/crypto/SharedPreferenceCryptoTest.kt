@@ -13,9 +13,12 @@ import org.junit.Before
 import org.junit.Test
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.KeyStoreException
 import java.security.ProviderException
+import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
+import javax.crypto.spec.SecretKeySpec
 
 class SharedPreferenceCryptoTest {
     private lateinit var keyStore: KeyStore
@@ -130,6 +133,65 @@ class SharedPreferenceCryptoTest {
 
         val testCrypto = SharedPreferenceCrypto()
         testCrypto.decrypt(testValue) shouldBe null
+    }
+
+    @Test
+    fun recoverKey_shouldReplaceUnrecoverableKey_andEnableEncryption() {
+        mockkStatic(KeyStore::class)
+        mockkStatic(KeyGenerator::class)
+        val mockedKeyStore = mockk<KeyStore>(relaxUnitFun = true)
+        val mockedKeyGenerator = mockk<KeyGenerator>(relaxed = true)
+        every { KeyStore.getInstance("AndroidKeyStore") } returns mockedKeyStore
+        every { mockedKeyStore.containsAlias("emarsys_sdk_key_shared_pref_key_v3") } returns true
+        every {
+            mockedKeyStore.getKey(
+                "emarsys_sdk_key_shared_pref_key_v3",
+                null
+            )
+        } throws UnrecoverableKeyException()
+        every {
+            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES)
+        } returns mockedKeyGenerator
+        every { mockedKeyGenerator.generateKey() } returns SecretKeySpec(ByteArray(32), "AES")
+
+        val crypto = SharedPreferenceCrypto()
+
+        verify(exactly = 0) {
+            mockedKeyStore.deleteEntry("emarsys_sdk_key_shared_pref_key_v3")
+        }
+        crypto.keyRecoveryRequired shouldBe true
+
+        crypto.recoverKey()
+        val encrypted = crypto.encrypt("testValue")
+
+        verify(exactly = 1) {
+            mockedKeyStore.deleteEntry("emarsys_sdk_key_shared_pref_key_v3")
+        }
+        crypto.keyRecoveryRequired shouldBe false
+        crypto.decrypt(encrypted) shouldBe "testValue"
+    }
+
+    @Test
+    fun recoverKey_shouldRemainPending_whenUnrecoverableKeyCannotBeDeleted() {
+        mockkStatic(KeyStore::class)
+        val mockedKeyStore = mockk<KeyStore>(relaxUnitFun = true)
+        every { KeyStore.getInstance("AndroidKeyStore") } returns mockedKeyStore
+        every { mockedKeyStore.containsAlias("emarsys_sdk_key_shared_pref_key_v3") } returns true
+        every {
+            mockedKeyStore.getKey(
+                "emarsys_sdk_key_shared_pref_key_v3",
+                null
+            )
+        } throws UnrecoverableKeyException()
+        every {
+            mockedKeyStore.deleteEntry("emarsys_sdk_key_shared_pref_key_v3")
+        } throws KeyStoreException()
+
+        val crypto = SharedPreferenceCrypto()
+
+        crypto.recoverKey()
+
+        crypto.keyRecoveryRequired shouldBe true
     }
 
     @Test
