@@ -8,7 +8,6 @@ import android.util.Base64
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
 import com.emarsys.Emarsys
 import com.emarsys.EmarsysRequestModelFactory
@@ -126,7 +125,7 @@ import com.emarsys.mobileengage.iam.InAppEventHandlerInternal
 import com.emarsys.mobileengage.iam.InAppInternal
 import com.emarsys.mobileengage.iam.LoggingInAppInternal
 import com.emarsys.mobileengage.iam.OverlayInAppPresenter
-import com.emarsys.mobileengage.iam.dialog.IamDialog
+import com.emarsys.mobileengage.iam.dialog.IamDialogDismisser
 import com.emarsys.mobileengage.iam.dialog.IamDialogProvider
 import com.emarsys.mobileengage.iam.jsbridge.IamJsBridgeFactory
 import com.emarsys.mobileengage.iam.jsbridge.JSCommandFactoryProvider
@@ -810,14 +809,7 @@ open class DefaultEmarsysComponent(config: EmarsysConfig) : EmarsysComponent {
         val currentActivity = currentActivityProvider.get()
         if (currentActivity is FragmentActivity) {
             concurrentHandlerHolder.postOnMain {
-                val fragment =
-                    currentActivity.supportFragmentManager.findFragmentByTag(IamDialog.TAG)
-                if (fragment is DialogFragment) {
-                    fragment.dismiss()
-                }
-                fragment?.let {
-                    currentActivity.supportFragmentManager.beginTransaction().remove(it).commitNow()
-                }
+                IamDialogDismisser.dismiss(currentActivity.supportFragmentManager)
             }
         }
     }
