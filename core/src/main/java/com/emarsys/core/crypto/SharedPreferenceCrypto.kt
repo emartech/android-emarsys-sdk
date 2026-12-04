@@ -7,6 +7,7 @@ import com.emarsys.core.util.log.Logger
 import com.emarsys.core.util.log.entry.StatusLog
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -17,11 +18,27 @@ class SharedPreferenceCrypto {
         private const val KEYSTORE_ALIAS = "emarsys_sdk_key_shared_pref_key_v3"
     }
 
+    private var keyStoreForRecovery: KeyStore? = null
+
+    internal val keyRecoveryRequired: Boolean
+        get() = keyStoreForRecovery != null
+
     private var secretKey: SecretKey? = try {
         getOrCreateSecretKey()
     } catch (exception: Exception) {
         logCryptoError("init", "getOrCreateSecretKey", exception)
         null
+    }
+
+    internal fun recoverKey() {
+        val keyStore = keyStoreForRecovery ?: return
+        try {
+            keyStore.deleteEntry(KEYSTORE_ALIAS)
+            secretKey = createSecretKey()
+            keyStoreForRecovery = null
+        } catch (exception: Exception) {
+            logCryptoError("init", "recoverKey", exception)
+        }
     }
 
     fun encrypt(value: String): String {
@@ -72,7 +89,7 @@ class SharedPreferenceCrypto {
         }
     }
 
-    private fun getOrCreateSecretKey(): SecretKey {
+    private fun getOrCreateSecretKey(): SecretKey? {
         val keyStore = KeyStore.getInstance("AndroidKeyStore")
         keyStore.load(null)
 
@@ -80,7 +97,12 @@ class SharedPreferenceCrypto {
             return createSecretKey()
         }
 
-        return keyStore.getKey(KEYSTORE_ALIAS, null) as SecretKey
+        return try {
+            keyStore.getKey(KEYSTORE_ALIAS, null) as SecretKey
+        } catch (_: UnrecoverableKeyException) {
+            keyStoreForRecovery = keyStore
+            null
+        }
     }
 
     private fun createSecretKey(): SecretKey {
