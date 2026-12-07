@@ -694,6 +694,41 @@ class IamDialogTest {
         verify { Logger.debug(match { it.topic == expectedLog.topic && it.data == expectedLog.data }) }
     }
 
+    @Test
+    fun testDismiss_doesNotThrow_whenStateSaved() {
+        val mockIamWebView: IamWebView = mockk(relaxed = true)
+        every { mockWebViewFactory.create(any()) } returns mockIamWebView
+
+        val activityScenario = ActivityScenario.launch(EmptyFragmentActivity::class.java)
+        val latch = CountDownLatch(1)
+
+        activityScenario.onActivity { activity ->
+            val bundle = Bundle().apply {
+                putString(IamDialog.CAMPAIGN_ID, CAMPAIGN_ID)
+                putString(IamDialog.SID, SID)
+                putString(IamDialog.URL, URL)
+                putString(IamDialog.REQUEST_ID, REQUEST_ID_KEY)
+                putSerializable(IamDialog.LOADING_TIME, InAppLoadingTime(0, 0))
+            }
+            iamDialog.arguments = bundle
+            runOnMain { iamDialog.showNow(activity.supportFragmentManager, IamDialog.TAG) }
+            latch.countDown()
+        }
+        latch.await()
+
+        activityScenario.moveToState(Lifecycle.State.CREATED)
+
+        var caughtException: Exception? = null
+        try {
+            runOnMain { iamDialog.dismiss() }
+        } catch (e: IllegalStateException) {
+            caughtException = e
+        }
+
+        activityScenario.close()
+        caughtException shouldBe null
+    }
+
     private fun createWebView(): IamWebView {
         val webView = runOnMain {
             IamWebView(
