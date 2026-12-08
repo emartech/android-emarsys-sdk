@@ -30,11 +30,20 @@ class DefaultPushInternal(
         if (pushTokenStorage.get() != pushToken) {
             val requestModel = requestModelFactory.createSetPushTokenRequest(pushToken)
 
-            requestManager.submit(requestModel) {
-                if (it == null) {
-                    pushTokenStorage.set(pushToken)
+            requestManager.submit(requestModel) { error ->
+                concurrentHandlerHolder.post {
+                    val completionError = try {
+                        if (error == null) {
+                            pushTokenStorage.set(pushToken)
+                        }
+                        error
+                    } catch (persistenceError: Exception) {
+                        persistenceError
+                    }
+                    concurrentHandlerHolder.postOnMain {
+                        completionListener?.onCompleted(completionError)
+                    }
                 }
-                completionListener?.onCompleted(it)
             }
         } else {
             concurrentHandlerHolder.postOnMain {
