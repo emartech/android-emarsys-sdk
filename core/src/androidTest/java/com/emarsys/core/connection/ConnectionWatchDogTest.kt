@@ -55,7 +55,7 @@ class ConnectionWatchDogTest  {
                 connectionWatchDog,
                 "connectivityManager"
             )
-        verify {
+        verify(timeout = 2000) {
             manager!!.registerNetworkCallback(any(), any(), any())
         }
     }

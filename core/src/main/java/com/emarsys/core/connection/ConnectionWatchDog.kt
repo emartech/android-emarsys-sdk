@@ -33,7 +33,9 @@ open class ConnectionWatchDog(
             .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
             .build()
 
+    @Volatile
     private lateinit var connectionChangeListener: ConnectionChangeListener
+    private var lastNotifiedConnection: Pair<ConnectionState, Boolean>? = null
 
     val connectionState: ConnectionState
         get() {
@@ -69,33 +71,36 @@ open class ConnectionWatchDog(
         }
 
     open fun registerReceiver(connectionChangeListener: ConnectionChangeListener) {
-        try {
-            if (AndroidVersionUtils.isOreoOrAbove) {
-                this.connectionChangeListener = connectionChangeListener
-                connectivityManager.registerNetworkCallback(
-                    networkRequest,
-                    this,
-                    concurrentHandlerHolder.coreHandler.handler
-                )
-            } else {
-                if (receiver != null) {
-                    receiver =
-                        ConnectivityChangeReceiver(
-                            connectionChangeListener,
-                            this,
-                            concurrentHandlerHolder
-                        )
-                    context.registerReceiver(receiver, intentFilter)
+        this.connectionChangeListener = connectionChangeListener
+        concurrentHandlerHolder.backgroundHandler.post {
+            try {
+                if (AndroidVersionUtils.isOreoOrAbove) {
+                    connectivityManager.registerNetworkCallback(
+                        networkRequest,
+                        this,
+                        concurrentHandlerHolder.coreHandler.handler
+                    )
+                } else {
+                    if (receiver != null) {
+                        receiver =
+                            ConnectivityChangeReceiver(
+                                connectionChangeListener,
+                                this,
+                                concurrentHandlerHolder
+                            )
+                        context.registerReceiver(receiver, intentFilter)
+                    }
                 }
+            } catch (ignored: Exception) {
             }
-        } catch (ignored: Exception) {
         }
     }
 
     override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
         super.onCapabilitiesChanged(network, networkCapabilities)
-        val connectionState = connectionState
-        val isConnected = isConnected
-        connectionChangeListener.onConnectionChanged(connectionState, isConnected)
+        val connection = connectionState to isConnected
+        if (connection == lastNotifiedConnection) return
+        lastNotifiedConnection = connection
+        connectionChangeListener.onConnectionChanged(connection.first, connection.second)
     }
 }

@@ -182,8 +182,8 @@ class DefaultPushInternalTest {
         }
 
         verify { mockRequestManager.submit(mockRequestModel, any()) }
+        verify(timeout = 2000) { mockCompletionListener.onCompleted(any()) }
         verify { mockPushTokenStorage.set(PUSH_TOKEN) }
-        verify { mockCompletionListener.onCompleted(any()) }
     }
 
     @Test
@@ -198,7 +198,7 @@ class DefaultPushInternalTest {
         }
 
         verify { mockRequestManager.submit(mockRequestModel, any()) }
-        verify { mockCompletionListener.onCompleted(mockError) }
+        verify(timeout = 2000) { mockCompletionListener.onCompleted(mockError) }
         verify { mockPushTokenStorage.get() }
         confirmVerified(mockPushTokenStorage)
     }
