@@ -1,7 +1,6 @@
 package com.emarsys.inapp.ui
 
 import android.content.Context
-import android.os.Looper
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
@@ -11,6 +10,8 @@ import com.emarsys.core.CoreCompletionHandler
 import com.emarsys.core.api.ResponseErrorException
 import com.emarsys.core.api.result.CompletionListener
 import com.emarsys.core.response.ResponseModel
+import com.emarsys.mobileengage.di.MobileEngageComponent
+import com.emarsys.mobileengage.di.isMobileEngageComponentSetup
 import com.emarsys.mobileengage.di.mobileEngage
 import com.emarsys.mobileengage.iam.jsbridge.OnAppEventListener
 import com.emarsys.mobileengage.iam.jsbridge.OnCloseListener
@@ -25,6 +26,7 @@ class InlineInAppView : LinearLayout {
 
     private var iamWebView: IamWebView? = null
     private var viewId: String? = null
+    private var loadOnAttach = false
 
     var onCloseListener: OnCloseListener? = null
         set(value) {
@@ -38,10 +40,6 @@ class InlineInAppView : LinearLayout {
         }
     var onCompletionListener: CompletionListener? = null
 
-    private val webViewFactory = mobileEngage().webViewFactory
-    private val concurrentHandlerHolder = mobileEngage().concurrentHandlerHolder
-    private val requestManager = mobileEngage().requestManager
-    private val requestModelFactory = mobileEngage().mobileEngageRequestModelFactory
     private var webViewHeightParam: Int = ViewGroup.LayoutParams.WRAP_CONTENT
     private var webViewWidthParam: Int = ViewGroup.LayoutParams.MATCH_PARENT
 
@@ -67,31 +65,29 @@ class InlineInAppView : LinearLayout {
         val intArray = IntArray(1).apply { this[0] = R.attr.view_id }
         val attributes = context.obtainStyledAttributes(attrs, intArray)
         viewId = attributes.getString(0)
-
-        runOnMain {
-            try {
-                iamWebView = webViewFactory.create(context)
-            } catch (e: IamWebViewCreationFailedException) {
-                onCompletionListener?.onCompleted(IllegalArgumentException("WebView can not be created, please try again later!"))
-                return@runOnMain
-            }
-            val iamWebView = iamWebView ?: return@runOnMain
-            iamWebView.onAppEventTriggered = onAppEventListener
-            iamWebView.onCloseTriggered = onCloseListener
-            setupViewHierarchy(iamWebView)
-            viewId?.let {
-                loadInApp(it)
-            }
-        }
         attributes.recycle()
+        loadOnAttach = viewId != null
     }
 
-    private fun runOnMain(runnable: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            runnable()
-        } else {
-            concurrentHandlerHolder.postOnMain(runnable)
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (loadOnAttach) {
+            viewId?.let { loadInApp(it) }
         }
+    }
+
+    private fun createWebView(component: MobileEngageComponent): IamWebView? {
+        val webView = try {
+            component.webViewFactory.create(context)
+        } catch (e: IamWebViewCreationFailedException) {
+            onCompletionListener?.onCompleted(IllegalArgumentException("WebView can not be created, please try again later!"))
+            return null
+        }
+        webView.onAppEventTriggered = onAppEventListener
+        webView.onCloseTriggered = onCloseListener
+        setupViewHierarchy(webView)
+        iamWebView = webView
+        return webView
     }
 
     private fun setupViewHierarchy(iamWebView: IamWebView) {
@@ -103,19 +99,20 @@ class InlineInAppView : LinearLayout {
     }
 
     fun loadInApp(viewId: String) {
-        concurrentHandlerHolder.coreHandler.post {
+        if (!isMobileEngageComponentSetup()) {
+            onCompletionListener?.onCompleted(IllegalStateException("Emarsys SDK has to be set up before loading an inline in-app message!"))
+            return
+        }
+        loadOnAttach = false
+        val component = mobileEngage()
+        component.concurrentHandlerHolder.coreHandler.post {
             this.viewId = viewId
-            if (iamWebView == null) {
-                onCompletionListener?.onCompleted(IllegalArgumentException("WebView can not be created, please try again later!"))
-            } else {
-                fetchInlineInAppMessage(viewId) { html, campaignId ->
-                    iamWebView?.let {
-                        concurrentHandlerHolder.postOnMain {
-                            it.load(html, InAppMetaData(campaignId, null, null)) {
-                                visibility = View.VISIBLE
-                                onCompletionListener?.onCompleted(null)
-                            }
-                        }
+            fetchInlineInAppMessage(component, viewId) { html, campaignId ->
+                component.concurrentHandlerHolder.postOnMain {
+                    val webView = iamWebView ?: createWebView(component) ?: return@postOnMain
+                    webView.load(html, InAppMetaData(campaignId, null, null)) {
+                        visibility = View.VISIBLE
+                        onCompletionListener?.onCompleted(null)
                     }
                 }
             }
@@ -123,11 +120,12 @@ class InlineInAppView : LinearLayout {
     }
 
     private fun fetchInlineInAppMessage(
+        component: MobileEngageComponent,
         viewId: String,
         callback: (html: String, campaignId: String) -> Unit
     ) {
-        val requestModel = requestModelFactory.createFetchInlineInAppMessagesRequest(viewId)
-        requestManager.submitNow(requestModel, object : CoreCompletionHandler {
+        val requestModel = component.mobileEngageRequestModelFactory.createFetchInlineInAppMessagesRequest(viewId)
+        component.requestManager.submitNow(requestModel, object : CoreCompletionHandler {
             override fun onSuccess(id: String, responseModel: ResponseModel) {
                 val messageResponseModel = filterMessagesById(responseModel)
                 val html = messageResponseModel?.optString("html")

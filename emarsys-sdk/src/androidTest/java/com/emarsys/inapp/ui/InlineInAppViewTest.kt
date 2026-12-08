@@ -37,6 +37,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class InlineInAppViewTest {
     private companion object {
@@ -320,7 +321,7 @@ class InlineInAppViewTest {
     }
 
     @Test
-    fun testConstructor_webViewFactory_isCalledOnMainThread_evenWhenConstructedOnBackgroundThread() {
+    fun testLoadInApp_webViewFactory_isCalledOnMainThread_evenWhenConstructedOnBackgroundThread() {
         val mainLatch = CountDownLatch(1)
         IntegrationTestUtils.runOnMain {
             mainLatch.countDown()
@@ -333,6 +334,10 @@ class InlineInAppViewTest {
         }
         coreLatch.await()
 
+        val created = CountDownLatch(1)
+        requestManagerRespond(responseBody = JSONObject(
+            """{"inlineMessages":[{"campaignId":"765","html":"<html>Hello</html>","viewId":"$VIEW_ID"}]}"""
+        ))
         var webViewFactoryCalledOnMainThread: Boolean? = null
         scenario.onActivity { activity ->
             val freshIamWebView = spyk(runOnMain {
@@ -341,6 +346,7 @@ class InlineInAppViewTest {
             val capturingFactory = mockk<IamWebViewFactory>(relaxed = true) {
                 every { create(any()) } answers {
                     webViewFactoryCalledOnMainThread = Looper.myLooper() == Looper.getMainLooper()
+                    created.countDown()
                     freshIamWebView
                 }
             }
@@ -355,12 +361,12 @@ class InlineInAppViewTest {
 
             val latch = CountDownLatch(1)
             concurrentHandlerHolder.coreHandler.post {
-                InlineInAppView(activity)
+                InlineInAppView(activity).loadInApp(VIEW_ID)
                 latch.countDown()
             }
             latch.await()
         }
-        runOnMain {}
+        created.await(5, TimeUnit.SECONDS) shouldBe true
 
         webViewFactoryCalledOnMainThread shouldBe true
     }
