@@ -7,7 +7,6 @@ import com.emarsys.core.connection.ConnectionState
 import com.emarsys.core.connection.ConnectionWatchDog
 import com.emarsys.core.database.repository.Repository
 import com.emarsys.core.database.repository.SqlSpecification
-import com.emarsys.core.database.repository.specification.Everything
 import com.emarsys.core.handler.ConcurrentHandlerHolder
 import com.emarsys.core.request.RequestExpiredException
 import com.emarsys.core.request.RestClient
@@ -15,8 +14,6 @@ import com.emarsys.core.request.factory.CompletionHandlerProxyProvider
 import com.emarsys.core.request.model.RequestModel
 import com.emarsys.core.request.model.specification.FilterByRequestIds
 import com.emarsys.core.request.model.specification.QueryLatestRequestModel
-import com.emarsys.core.util.log.Logger.Companion.debug
-import com.emarsys.core.util.log.entry.OfflineQueueSize
 
 @Mockable
 class DefaultWorker(
@@ -60,7 +57,6 @@ class DefaultWorker(
 
     override fun onConnectionChanged(connectionState: ConnectionState?, isConnected: Boolean) {
         if (isConnected) {
-            debug(OfflineQueueSize(requestRepository.query(Everything()).size), false)
             run()
         }
     }
