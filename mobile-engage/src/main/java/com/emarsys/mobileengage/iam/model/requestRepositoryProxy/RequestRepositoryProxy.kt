@@ -14,6 +14,8 @@ import com.emarsys.mobileengage.iam.model.buttonclicked.ButtonClicked
 import com.emarsys.mobileengage.iam.model.displayediam.DisplayedIam
 import com.emarsys.mobileengage.util.RequestModelHelper
 import com.emarsys.mobileengage.util.RequestPayloadUtils.createCompositeRequestModelPayload
+import java.util.Collections
+import java.util.IdentityHashMap
 
 class RequestRepositoryProxy(
     private val requestRepository: Repository<RequestModel, SqlSpecification>,
@@ -48,10 +50,11 @@ class RequestRepositoryProxy(
                 requestRepository.query(FilterByUrlPattern(eventServiceProvider.provideEndpointHost() + "%"))
             if (customEvents.isNotEmpty()) {
                 val composite: RequestModel = createCompositeCustomEvent(customEvents)
-                val firstCustomEvent = customEventsInResult[0]
-                val firstCustomEventIndex = result.indexOf(firstCustomEvent)
+                val customEventSet = Collections.newSetFromMap(IdentityHashMap<RequestModel, Boolean>())
+                    .apply { addAll(customEventsInResult) }
+                val firstCustomEventIndex = result.indexOfFirst { it in customEventSet }
+                result.removeAll { it in customEventSet }
                 result.add(firstCustomEventIndex, composite)
-                result.removeAll(customEventsInResult)
             }
         }
         return result
