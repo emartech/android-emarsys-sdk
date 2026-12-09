@@ -61,7 +61,7 @@ class OverlayInAppPresenter(
                         return@postOnMain
                     } else {
                         if (fragmentManager.findFragmentByTag(IamDialog.TAG) == null && !fragmentManager.isStateSaved) {
-                            iamDialog.showNow(fragmentManager, IamDialog.TAG)
+                            iamDialog.show(fragmentManager, IamDialog.TAG)
                         }
                     }
                 } catch (e: Exception) {

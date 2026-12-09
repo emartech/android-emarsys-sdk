@@ -66,8 +66,8 @@ class OverlayInAppPresenterTest  {
     @Test
     fun testPresent_shouldShowDialog_evenWhen_loadInAppDoesNotInvokeListenerSynchronously() {
         val scenario = ActivityScenario.launch(FakeActivity::class.java)
-        val showNowCalled = CountDownLatch(1)
-        every { mockIamDialog.showNow(any<FragmentManager>(), any()) } answers { showNowCalled.countDown() }
+        val showCalled = CountDownLatch(1)
+        every { mockIamDialog.show(any<FragmentManager>(), any()) } answers { showCalled.countDown() }
 
         Thread {
             scenario.onActivity { activity ->
@@ -84,16 +84,16 @@ class OverlayInAppPresenterTest  {
             }
         }.start()
 
-        showNowCalled.await(5, TimeUnit.SECONDS) shouldBe true
+        showCalled.await(5, TimeUnit.SECONDS) shouldBe true
         scenario.close()
-        verify { mockIamDialog.showNow(any<FragmentManager>(), any()) }
+        verify { mockIamDialog.show(any<FragmentManager>(), any()) }
     }
 
     @Test
-    fun testPresent_shouldCallLoadInApp_beforeShowNow() {
+    fun testPresent_shouldCallLoadInApp_beforeShow() {
         val scenario = ActivityScenario.launch(FakeActivity::class.java)
-        val showNowCalled = CountDownLatch(1)
-        every { mockIamDialog.showNow(any<FragmentManager>(), any()) } answers { showNowCalled.countDown() }
+        val showCalled = CountDownLatch(1)
+        every { mockIamDialog.show(any<FragmentManager>(), any()) } answers { showCalled.countDown() }
 
         Thread {
             scenario.onActivity { activity ->
@@ -110,11 +110,11 @@ class OverlayInAppPresenterTest  {
             }
         }.start()
 
-        showNowCalled.await(5, TimeUnit.SECONDS) shouldBe true
+        showCalled.await(5, TimeUnit.SECONDS) shouldBe true
         scenario.close()
         verifyOrder {
             mockIamDialog.loadInApp(any(), any(), any(), any())
-            mockIamDialog.showNow(any<FragmentManager>(), any())
+            mockIamDialog.show(any<FragmentManager>(), any())
         }
     }
 
@@ -171,7 +171,7 @@ class OverlayInAppPresenterTest  {
         }.start()
         countDownLatch.await()
 
-        verify(exactly = 0) { mockIamDialog.showNow(any<FragmentManager>(), any()) }
+        verify(exactly = 0) { mockIamDialog.show(any<FragmentManager>(), any()) }
         callbackCalled shouldBe true
 
     }
@@ -211,7 +211,7 @@ class OverlayInAppPresenterTest  {
         }.start()
         countDownLatch.await()
 
-        verify(exactly = 0) { mockIamDialog.showNow(any<FragmentManager>(), any()) }
+        verify(exactly = 0) { mockIamDialog.show(any<FragmentManager>(), any()) }
         callbackCalled shouldBe true
 
     }
@@ -254,7 +254,7 @@ class OverlayInAppPresenterTest  {
         }.start()
         countDownLatch.await()
 
-        verify(exactly = 0) { mockIamDialog.showNow(any<FragmentManager>(), any()) }
+        verify(exactly = 0) { mockIamDialog.show(any<FragmentManager>(), any()) }
         callbackCalled shouldBe true
     }
 }
