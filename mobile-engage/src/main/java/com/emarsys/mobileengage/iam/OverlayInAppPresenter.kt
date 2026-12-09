@@ -1,5 +1,7 @@
 package com.emarsys.mobileengage.iam
 
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.emarsys.core.Mockable
 import com.emarsys.core.activity.TransitionSafeCurrentActivityWatchdog
 import com.emarsys.core.handler.ConcurrentHandlerHolder
@@ -12,6 +14,7 @@ import com.emarsys.mobileengage.iam.dialog.IamDialog
 import com.emarsys.mobileengage.iam.dialog.IamDialogProvider
 import com.emarsys.mobileengage.iam.model.InAppMetaData
 import com.emarsys.mobileengage.iam.webview.MessageLoadedListener
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Mockable
 class OverlayInAppPresenter(
@@ -31,11 +34,16 @@ class OverlayInAppPresenter(
         if (shownDialog == null && !showingInProgress) {
             showingInProgress = true
             concurrentHandlerHolder.postOnMain {
+                val completed = AtomicBoolean(false)
+                fun completeWithoutPageLoad() {
+                    if (completed.compareAndSet(false, true)) handleError(messageLoadedListener)
+                }
                 try {
                     val iamDialog = dialogProvider.provideDialog(campaignId, sid, url, requestId)
                     val activity = currentActivityWatchdog.activity()
 
                     val onPageLoaded = MessageLoadedListener {
+                        if (!completed.compareAndSet(false, true)) return@MessageLoadedListener
                         val endTimestamp = timestampProvider.provideTimestamp()
                         iamDialog.setInAppLoadingTime(
                             InAppLoadingTime(
@@ -56,17 +64,19 @@ class OverlayInAppPresenter(
                     )
 
                     val fragmentManager = activity.fragmentManager()
-                    if (fragmentManager == null) {
-                        handleError(messageLoadedListener)
-                        return@postOnMain
+                    if (fragmentManager != null && fragmentManager.findFragmentByTag(IamDialog.TAG) == null && !fragmentManager.isStateSaved) {
+                        iamDialog.lifecycle.addObserver(object : DefaultLifecycleObserver {
+                            override fun onDestroy(owner: LifecycleOwner) {
+                                completeWithoutPageLoad()
+                            }
+                        })
+                        iamDialog.show(fragmentManager, IamDialog.TAG)
                     } else {
-                        if (fragmentManager.findFragmentByTag(IamDialog.TAG) == null && !fragmentManager.isStateSaved) {
-                            iamDialog.show(fragmentManager, IamDialog.TAG)
-                        }
+                        completeWithoutPageLoad()
                     }
                 } catch (e: Exception) {
                     Logger.error(CrashLog(e))
-                    handleError(messageLoadedListener)
+                    completeWithoutPageLoad()
                 }
             }
         } else {
