@@ -1,4 +1,4 @@
-.PHONY: build-test check-env help create-sample-release-bundle create-testing-apks lint prepare-ci run-github-workflow-locally test-android-firebase test-android-firebase-emulator-api29 test-android-firebase-emulator-api35 release-to-sonatype prepare-sample-release
+.PHONY: build-test check-env help create-sample-release-bundle create-testing-apks lint prepare-ci run-github-workflow-locally test-android-firebase test-android-firebase-emulator-api29 test-android-firebase-emulator-api35 release-to-sonatype prepare-sample-release test
 .DEFAULT_GOAL := help
 SHELL := /bin/bash
 
@@ -48,6 +48,9 @@ prepare-ci: check-env ## setup prerequisites for pipeline
 prepare-sample-release: check-env ## prepares .jks file for sample release
 	@echo "$$ANDROID_RELEASE_STORE_FILE_BASE64" | base64 -d > sample/mobile-team-android.jks \
 	&& echo "$$GOOGLE_PLAY_STORE_SERVICE_ACCOUNT_JSON_BASE64" | base64 -d > sample/google-play-store-service-account.json
+
+test: check-env ## run Android tests locally on connected device/emulator (connectedAndroidTest)
+	@./gradlew cAT -x sample:cAT
 
 test-android-firebase-emulator-api29: check-env ## run Android Instrumented tests on API 29 emulator on Firebase Test Lab
 	@gcloud firebase test android run \
