@@ -1,6 +1,6 @@
 package com.emarsys.mobileengage.iam
 
-import android.webkit.WebView
+import android.content.Context
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
@@ -14,7 +14,11 @@ import com.emarsys.mobileengage.di.tearDownMobileEngageComponent
 import com.emarsys.mobileengage.fake.FakeMobileEngageDependencyContainer
 import com.emarsys.mobileengage.iam.dialog.IamDialog
 import com.emarsys.mobileengage.iam.dialog.IamDialogProvider
+import com.emarsys.mobileengage.iam.jsbridge.IamJsBridge
+import com.emarsys.mobileengage.iam.jsbridge.IamJsBridgeFactory
+import com.emarsys.mobileengage.iam.jsbridge.JSCommandFactory
 import com.emarsys.mobileengage.iam.jsbridge.JSCommandFactoryProvider
+import com.emarsys.mobileengage.iam.model.InAppMetaData
 import com.emarsys.mobileengage.iam.webview.IamWebView
 import com.emarsys.mobileengage.iam.webview.IamWebViewFactory
 import com.emarsys.mobileengage.iam.webview.MessageLoadedListener
@@ -29,6 +33,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
+private class ControllableIamWebView(
+    handlers: ConcurrentHandlerHolder,
+    jsBridgeFactory: IamJsBridgeFactory,
+    commandFactory: JSCommandFactory,
+    context: Context,
+    private val pageLoadCompletes: AtomicBoolean
+) : IamWebView(handlers, jsBridgeFactory, commandFactory, context) {
+    override fun load(html: String, inAppMetaData: InAppMetaData, messageLoadedListener: MessageLoadedListener) {
+        if (pageLoadCompletes.get()) messageLoadedListener.onMessageLoaded()
+    }
+}
+
 class OverlayInAppPresenterStuckPresentationRegressionTest {
     private lateinit var handlers: ConcurrentHandlerHolder
     private lateinit var watchdog: TransitionSafeCurrentActivityWatchdog
@@ -41,16 +57,13 @@ class OverlayInAppPresenterStuckPresentationRegressionTest {
     fun setUp() {
         handlers = ConcurrentHandlerHolderFactory.create()
         val timestampProvider = mockk<TimestampProvider>(relaxed = true)
-        val webViewFactory = mockk<IamWebViewFactory> {
-            every { create(any()) } answers {
-                val view = WebView(firstArg())
-                mockk<IamWebView>(relaxed = true) {
-                    every { webView } returns view
-                    every { load(any(), any(), any()) } answers {
-                        if (pageLoadCompletes.get()) thirdArg<MessageLoadedListener>().onMessageLoaded()
-                    }
-                }
-            }
+        val jsBridgeFactory = mockk<IamJsBridgeFactory>(relaxed = true) {
+            every { createJsBridge(any()) } returns mockk<IamJsBridge>(relaxed = true)
+        }
+        val jsCommandFactory = mockk<JSCommandFactory>(relaxed = true)
+        val webViewFactory = object : IamWebViewFactory(mockk(relaxed = true), mockk(relaxed = true), handlers) {
+            override fun create(context: Context): IamWebView =
+                ControllableIamWebView(handlers, jsBridgeFactory, jsCommandFactory, context, pageLoadCompletes)
         }
         watchdog = mockk(relaxed = true)
         setupMobileEngageComponent(
@@ -58,7 +71,7 @@ class OverlayInAppPresenterStuckPresentationRegressionTest {
                 timestampProvider = timestampProvider,
                 webViewFactory = webViewFactory,
                 jsCommandFactoryProvider = mockk<JSCommandFactoryProvider>(relaxed = true),
-                iamJsBridgeFactory = mockk(relaxed = true),
+                iamJsBridgeFactory = jsBridgeFactory,
                 concurrentHandlerHolder = handlers,
                 currentActivityProvider = mockk(relaxed = true)
             )
