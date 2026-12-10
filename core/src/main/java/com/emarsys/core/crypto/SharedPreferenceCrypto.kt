@@ -3,6 +3,8 @@ package com.emarsys.core.crypto
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.emarsys.core.di.CoreComponent
+import com.emarsys.core.di.core
 import com.emarsys.core.util.log.Logger
 import com.emarsys.core.util.log.entry.StatusLog
 import java.security.GeneralSecurityException
@@ -77,14 +79,13 @@ class SharedPreferenceCrypto {
         val keyStore = KeyStore.getInstance("AndroidKeyStore")
         keyStore.load(null)
 
-        try {
-            return if (keyStore.containsAlias(KEYSTORE_ALIAS)) {
-                keyStore.getKey(KEYSTORE_ALIAS, null) as SecretKey
-            } else {
-                createSecretKey()
-            }
+        if (!keyStore.containsAlias(KEYSTORE_ALIAS)) {
+            return createSecretKey()
+        }
+
+        return try {
+            keyStore.getKey(KEYSTORE_ALIAS, null) as? SecretKey ?: createSecretKey()
         } catch (_: UnrecoverableKeyException) {
-            // If the secret key was unrecoverable (e.g. after backup restore), just create a new one.
             keyStore.deleteEntry(KEYSTORE_ALIAS)
             return createSecretKey()
         }
@@ -116,14 +117,17 @@ class SharedPreferenceCrypto {
     }
 
     private fun logCryptoError(value: String, methodName: String, exception: Exception) {
-        val logEntry = StatusLog(
-            SharedPreferenceCrypto::class.java,
-            methodName,
-            mapOf(
-                "reason" to "Failed to decrypt value: $value",
-                "exception" to exception.message
+        if (!CoreComponent.isSetup()) return
+        core().concurrentHandlerHolder.coreHandler.post {
+            val logEntry = StatusLog(
+                SharedPreferenceCrypto::class.java,
+                methodName,
+                mapOf(
+                    "reason" to "Failed to decrypt value: $value",
+                    "exception" to exception.message
+                )
             )
-        )
-        Logger.debug(logEntry)
+            Logger.debug(logEntry)
+        }
     }
 }

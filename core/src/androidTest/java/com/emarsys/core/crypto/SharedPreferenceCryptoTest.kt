@@ -1,11 +1,23 @@
 package com.emarsys.core.crypto
 
 import android.security.keystore.KeyProperties
+import com.emarsys.core.concurrency.ConcurrentHandlerHolderFactory
+import com.emarsys.core.di.CoreComponent
+import com.emarsys.core.di.setupCoreComponent
+import com.emarsys.core.di.tearDownCoreComponent
+import com.emarsys.core.handler.ConcurrentHandlerHolder
+import com.emarsys.core.handler.SdkHandler
+import com.emarsys.core.util.log.LogLevel
+import com.emarsys.core.util.log.Logger
+import com.emarsys.core.util.log.entry.LogEntry
+import com.emarsys.core.util.log.entry.StatusLog
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
 import org.junit.After
@@ -13,8 +25,12 @@ import org.junit.Before
 import org.junit.Test
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.KeyStoreException
 import java.security.ProviderException
 import java.security.UnrecoverableKeyException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 
@@ -23,6 +39,7 @@ class SharedPreferenceCryptoTest {
 
     @Before
     fun setup() {
+        tearDownCoreComponent()
         keyStore = KeyStore.getInstance("AndroidKeyStore")
         keyStore.load(null)
         keyStore.deleteEntry("emarsys_sdk_key_shared_pref_key_v3")
@@ -31,6 +48,7 @@ class SharedPreferenceCryptoTest {
     @After
     fun tearDown() {
         unmockkAll()
+        tearDownCoreComponent()
     }
 
     @Test
@@ -179,7 +197,7 @@ class SharedPreferenceCryptoTest {
     }
 
     @Test
-    fun decrypt_shouldCreateNewSecretKeyIfExistingIsNotRecoverable() {
+    fun init_shouldDeleteAliasAndCreateNewSecretKey_ifExistingIsNotRecoverable() {
         mockkStatic(KeyGenerator::class)
 
         val mockedKeyStore = mockk<KeyStore>(relaxUnitFun = true)
@@ -189,8 +207,108 @@ class SharedPreferenceCryptoTest {
         mockkStatic(KeyStore::class)
         every { KeyStore.getInstance("AndroidKeyStore") } returns mockedKeyStore
 
+        val testCrypto = SharedPreferenceCrypto()
+
+        verify { mockedKeyStore.deleteEntry("emarsys_sdk_key_shared_pref_key_v3") }
+        verify { KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES) }
+
+        val testValue = "testValue"
+        testCrypto.decrypt(testCrypto.encrypt(testValue)) shouldBe testValue
+    }
+
+    @Test
+    fun logCryptoError_shouldNotThrow_whenCoreComponentIsNotSetup() {
+        mockkStatic(KeyStore::class)
+        every { KeyStore.getInstance("AndroidKeyStore") } throws KeyStoreException("Keystore unavailable")
+
+        val testCrypto = SharedPreferenceCrypto()
+
+        testCrypto.encrypt("testValue") shouldBe "testValue"
+        testCrypto.decrypt("testValue") shouldBe null
+    }
+
+    @Test
+    fun logCryptoError_shouldPostLogToCoreHandler_insteadOfLoggingSynchronously() {
+        val runnableSlot = slot<Runnable>()
+        val mockCoreHandler = mockk<SdkHandler>()
+        every { mockCoreHandler.post(capture(runnableSlot)) } returns true
+        val mockHandlerHolder = mockk<ConcurrentHandlerHolder>()
+        every { mockHandlerHolder.coreHandler } returns mockCoreHandler
+        val mockLogger = mockk<Logger>(relaxed = true)
+        val mockCoreComponent = mockk<CoreComponent>()
+        every { mockCoreComponent.concurrentHandlerHolder } returns mockHandlerHolder
+        every { mockCoreComponent.logger } returns mockLogger
+        setupCoreComponent(mockCoreComponent)
+
+        mockkStatic(KeyStore::class)
+        every { KeyStore.getInstance("AndroidKeyStore") } throws KeyStoreException("Keystore unavailable")
+
         SharedPreferenceCrypto()
 
-        verify { KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES) }
+        verify(exactly = 1) { mockCoreHandler.post(any()) }
+        verify(exactly = 0) { mockCoreComponent.logger }
+        verify(exactly = 0) { mockLogger.handleLog(any(), any(), any()) }
+
+        runnableSlot.captured.run()
+
+        val logEntrySlot = slot<LogEntry>()
+        verify(exactly = 1) { mockLogger.handleLog(LogLevel.DEBUG, capture(logEntrySlot), any()) }
+        val logEntry = logEntrySlot.captured
+        logEntry.shouldBeInstanceOf<StatusLog>()
+        logEntry.data["className"] shouldBe "SharedPreferenceCrypto"
+        logEntry.data["methodName"] shouldBe "getOrCreateSecretKey"
+        logEntry.data["parameters"] shouldBe mapOf(
+            "reason" to "Failed to decrypt value: init",
+            "exception" to "Keystore unavailable"
+        )
+    }
+
+    @Test
+    fun logCryptoError_shouldNotRecursivelyCreateSharedPreferenceCrypto_whenLoggerInitializationCreatesCrypto() {
+        val concurrentHandlerHolder = ConcurrentHandlerHolderFactory.create()
+        val mockLogger = mockk<Logger>(relaxed = true)
+        val cryptoCreationsDuringLoggerInit = AtomicInteger(0)
+        val testThread = Thread.currentThread()
+        val loggerAccessedOnCallerThread = AtomicInteger(0)
+
+        val lazyLogger by lazy {
+            cryptoCreationsDuringLoggerInit.incrementAndGet()
+            SharedPreferenceCrypto()
+            mockLogger
+        }
+        val mockCoreComponent = mockk<CoreComponent>()
+        every { mockCoreComponent.concurrentHandlerHolder } returns concurrentHandlerHolder
+        every { mockCoreComponent.logger } answers {
+            if (Thread.currentThread() == testThread) {
+                loggerAccessedOnCallerThread.incrementAndGet()
+            }
+            lazyLogger
+        }
+        setupCoreComponent(mockCoreComponent)
+
+        mockkStatic(KeyStore::class)
+        every { KeyStore.getInstance("AndroidKeyStore") } throws KeyStoreException("Keystore unavailable")
+
+        try {
+            SharedPreferenceCrypto()
+
+            loggerAccessedOnCallerThread.get() shouldBe 0
+
+            waitForCoreHandler(concurrentHandlerHolder)
+            waitForCoreHandler(concurrentHandlerHolder)
+
+            cryptoCreationsDuringLoggerInit.get() shouldBe 1
+            verify(exactly = 2) { mockLogger.handleLog(LogLevel.DEBUG, any(), any()) }
+        } finally {
+            concurrentHandlerHolder.coreLooper.quit()
+            concurrentHandlerHolder.networkLooper.quit()
+            concurrentHandlerHolder.backgroundLooper.quit()
+        }
+    }
+
+    private fun waitForCoreHandler(concurrentHandlerHolder: ConcurrentHandlerHolder) {
+        val latch = CountDownLatch(1)
+        concurrentHandlerHolder.coreHandler.post { latch.countDown() }
+        latch.await(5, TimeUnit.SECONDS) shouldBe true
     }
 }
