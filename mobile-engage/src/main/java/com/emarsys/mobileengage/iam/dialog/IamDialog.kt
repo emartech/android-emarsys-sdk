@@ -168,12 +168,18 @@ class IamDialog(
 
     override fun onCancel(dialog: DialogInterface) {
         saveOnScreenTime()
-        super.onCancel(dialog)
+        if (!isStateSaved) {
+            super.onCancel(dialog)
+        }
     }
 
     override fun dismiss() {
         saveOnScreenTime()
-        super.dismiss()
+        if (isStateSaved) {
+            dismissAllowingStateLoss()
+        } else {
+            super.dismiss()
+        }
     }
 
     override fun onPause() {

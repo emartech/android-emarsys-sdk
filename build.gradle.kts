@@ -1,6 +1,23 @@
 import org.ajoberstar.grgit.Grgit
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
+// Required workaround: use patched transitive dependencies in AGP plugin, Lint, and Kotlin tool classpaths.
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        constraints {
+            add("classpath", "com.google.guava:guava:33.7.2-jre")
+            add("classpath", "org.bouncycastle:bcprov-jdk18on:1.86")
+            add("classpath", "org.bouncycastle:bcpkix-jdk18on:1.86")
+            add("classpath", "org.bouncycastle:bcutil-jdk18on:1.86")
+            add("classpath", "org.apache.commons:commons-lang3:3.21.0")
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.android.application) apply false
@@ -19,6 +36,28 @@ plugins {
 versionData()
 
 allprojects {
+    configurations.matching { it.name == "androidLintTool" }.configureEach {
+        project.dependencies.constraints {
+            add("androidLintTool", "com.google.guava:guava:33.7.2-jre")
+            add("androidLintTool", "org.bouncycastle:bcprov-jdk18on:1.86")
+            add("androidLintTool", "org.bouncycastle:bcpkix-jdk18on:1.86")
+            add("androidLintTool", "org.bouncycastle:bcutil-jdk18on:1.86")
+            add("androidLintTool", "org.apache.commons:commons-lang3:3.21.0")
+            add("androidLintTool", "org.apache.httpcomponents:httpclient:4.5.14")
+        }
+    }
+
+    configurations.matching {
+        it.name == "androidLintTool" ||
+            it.name == "kotlinAbiValidationCompatClasspath" ||
+            it.name == "unified-test-platform-gradle-work-action"
+    }.configureEach {
+        project.dependencies.constraints {
+            add(name, "org.jetbrains.kotlin:kotlin-stdlib:${libs.versions.kotlinCoreLibraries.get()}")
+            add(name, "org.jetbrains.kotlin:kotlin-reflect:${libs.versions.kotlinCoreLibraries.get()}")
+        }
+    }
+
     val sdkVersion: GitVersion by rootProject.extra
     group = "com.emarsys"
     version = sdkVersion.versionName
