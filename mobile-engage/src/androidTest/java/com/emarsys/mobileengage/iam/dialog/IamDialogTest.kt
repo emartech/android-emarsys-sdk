@@ -696,8 +696,9 @@ class IamDialogTest {
 
     @Test
     fun testDismiss_doesNotThrow_whenStateSaved() {
-        val mockIamWebView: IamWebView = mockk(relaxed = true)
-        every { mockWebViewFactory.create(any()) } returns mockIamWebView
+        every { mockWebViewFactory.create(any()) } answers {
+            IamWebView(mockConcurrentHandlerHolder, mockJsBridgeFactory, mockJSCommandFactory, firstArg())
+        }
 
         val activityScenario = ActivityScenario.launch(EmptyFragmentActivity::class.java)
         val latch = CountDownLatch(1)
@@ -725,6 +726,7 @@ class IamDialogTest {
             caughtException = e
         }
 
+        activityScenario.moveToState(Lifecycle.State.RESUMED)
         activityScenario.close()
         caughtException shouldBe null
     }

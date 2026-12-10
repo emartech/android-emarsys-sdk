@@ -5,11 +5,15 @@ import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.testing.EmptyFragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import com.emarsys.core.handler.ConcurrentHandlerHolder
 import com.emarsys.core.provider.timestamp.TimestampProvider
 import com.emarsys.core.provider.uuid.UUIDProvider
 import com.emarsys.mobileengage.di.setupMobileEngageComponent
 import com.emarsys.mobileengage.di.tearDownMobileEngageComponent
 import com.emarsys.mobileengage.fake.FakeMobileEngageDependencyContainer
+import com.emarsys.mobileengage.iam.jsbridge.IamJsBridge
+import com.emarsys.mobileengage.iam.jsbridge.IamJsBridgeFactory
+import com.emarsys.mobileengage.iam.jsbridge.JSCommandFactory
 import com.emarsys.mobileengage.iam.webview.IamWebView
 import com.emarsys.mobileengage.iam.webview.IamWebViewFactory
 import com.emarsys.testUtil.ExtensionTestUtils.runOnMain
@@ -17,10 +21,10 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkAll
+import java.util.concurrent.CountDownLatch
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import java.util.concurrent.CountDownLatch
 
 class IamDialogDismisserTest {
 
@@ -52,8 +56,14 @@ class IamDialogDismisserTest {
             )
         )
 
-        val mockIamWebView: IamWebView = mockk(relaxed = true)
-        every { mockWebViewFactory.create(any()) } returns mockIamWebView
+        val jsBridgeFactory = mockk<IamJsBridgeFactory>(relaxed = true) {
+            every { createJsBridge(any()) } returns mockk<IamJsBridge>(relaxed = true)
+        }
+        val jsCommandFactory = mockk<JSCommandFactory>(relaxed = true)
+        val concurrentHandlerHolder = mockk<ConcurrentHandlerHolder>(relaxed = true)
+        every { mockWebViewFactory.create(any()) } answers {
+            IamWebView(concurrentHandlerHolder, jsBridgeFactory, jsCommandFactory, firstArg())
+        }
 
         iamDialog = IamDialog(mockTimestampProvider, mockWebViewFactory)
     }
@@ -81,6 +91,7 @@ class IamDialogDismisserTest {
         }
 
         caughtException shouldBe null
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
     }
 
     @Test
