@@ -40,7 +40,7 @@ class IamWebView(
     init {
         val context = activity ?: throw IamWebViewCreationFailedException()
         webView = try {
-            WebView(context)
+            ContentFittingWebView(context)
         } catch (ignored: Exception) {
             throw IamWebViewCreationFailedException()
         }
