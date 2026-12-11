@@ -3,6 +3,7 @@ package com.emarsys
 
 import android.app.Application
 import com.emarsys.config.EmarsysConfig
+import com.emarsys.core.api.result.Try
 import com.emarsys.core.device.DeviceInfo
 import com.emarsys.core.device.LanguageProvider
 import com.emarsys.core.notification.NotificationManagerHelper
@@ -10,6 +11,7 @@ import com.emarsys.core.provider.clientid.ClientIdProvider
 import com.emarsys.core.provider.version.VersionProvider
 import com.emarsys.di.DefaultEmarsysComponent
 import com.emarsys.di.DefaultEmarsysDependencies
+import com.emarsys.mobileengage.api.inbox.InboxResult
 import com.emarsys.testUtil.DatabaseTestUtils
 import com.emarsys.testUtil.InstrumentationRegistry
 import com.emarsys.testUtil.IntegrationTestUtils
@@ -23,7 +25,6 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import java.util.concurrent.CountDownLatch
 
 class DefaultInboxIntegrationTest {
     @Rule
@@ -41,10 +42,7 @@ class DefaultInboxIntegrationTest {
         private const val MESSAGE_ID = Integer.MAX_VALUE.toString()
     }
 
-    private lateinit var latch: CountDownLatch
     private lateinit var baseConfig: EmarsysConfig
-
-    private var errorCause: Throwable? = null
 
     private val application: Application
         get() = InstrumentationRegistry.getTargetContext().applicationContext as Application
@@ -59,8 +57,6 @@ class DefaultInboxIntegrationTest {
             .applicationCode(APP_ID)
             .build()
 
-        errorCause = null
-        latch = CountDownLatch(1)
         val deviceInfo = DeviceInfo(
             application,
             mockk<ClientIdProvider>(relaxed = true).apply {
@@ -94,32 +90,26 @@ class DefaultInboxIntegrationTest {
 
     @Test
     fun testFetchInboxMessages() {
-        val latch = CountDownLatch(1)
-        Emarsys.messageInbox.fetchMessages {
-            it.errorCause shouldBe null
-            it.result shouldNotBe null
-            latch.countDown()
+        val result = IntegrationTestUtils.awaitResult<Try<InboxResult>>("Fetch inbox messages") { callback ->
+            Emarsys.messageInbox.fetchMessages { callback(it) }
         }
-        latch.await()
+        result.errorCause shouldBe null
+        result.result shouldNotBe null
     }
 
     @Test
     fun testAddTag() {
-        val latch = CountDownLatch(1)
-        Emarsys.messageInbox.addTag("TEST_TAG", MESSAGE_ID) {
-            it shouldBe null
-            latch.countDown()
+        val error = IntegrationTestUtils.awaitResult<Throwable?>("Add inbox tag") { callback ->
+            Emarsys.messageInbox.addTag("TEST_TAG", MESSAGE_ID) { callback(it) }
         }
-        latch.await()
+        error shouldBe null
     }
 
     @Test
     fun testRemoveTag() {
-        val latch = CountDownLatch(1)
-        Emarsys.messageInbox.removeTag("TEST_TAG", MESSAGE_ID) {
-            latch.countDown()
-            it shouldBe null
+        val error = IntegrationTestUtils.awaitResult<Throwable?>("Remove inbox tag") { callback ->
+            Emarsys.messageInbox.removeTag("TEST_TAG", MESSAGE_ID) { callback(it) }
         }
-        latch.await()
+        error shouldBe null
     }
 }

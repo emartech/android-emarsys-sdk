@@ -1,8 +1,9 @@
 package com.emarsys.mobileengage.iam.dialog
 
+import android.app.Activity
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.os.Bundle
-import android.webkit.WebView
 import android.widget.LinearLayout
 import androidx.fragment.app.testing.EmptyFragmentActivity
 import androidx.fragment.app.testing.FragmentScenario
@@ -18,10 +19,10 @@ import com.emarsys.core.util.log.entry.AppEventLog
 import com.emarsys.core.util.log.entry.InAppLoadingTime
 import com.emarsys.core.util.log.entry.InAppLog
 import com.emarsys.core.util.log.entry.OnScreenTime
+import com.emarsys.mobileengage.di.MobileEngageComponent
 import com.emarsys.mobileengage.di.mobileEngage
 import com.emarsys.mobileengage.di.setupMobileEngageComponent
 import com.emarsys.mobileengage.di.tearDownMobileEngageComponent
-import com.emarsys.mobileengage.fake.FakeMobileEngageDependencyContainer
 import com.emarsys.mobileengage.iam.dialog.action.OnDialogShownAction
 import com.emarsys.mobileengage.iam.jsbridge.IamJsBridge
 import com.emarsys.mobileengage.iam.jsbridge.IamJsBridgeFactory
@@ -32,7 +33,6 @@ import com.emarsys.mobileengage.iam.webview.IamWebView
 import com.emarsys.mobileengage.iam.webview.IamWebViewFactory
 import com.emarsys.mobileengage.iam.webview.MessageLoadedListener
 import com.emarsys.testUtil.ExtensionTestUtils.runOnMain
-import com.emarsys.testUtil.InstrumentationRegistry.Companion.getTargetContext
 import com.emarsys.testUtil.ReflectionTestUtils
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
@@ -45,6 +45,7 @@ import io.mockk.verify
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.whenever
 import java.util.concurrent.CountDownLatch
 
 class IamDialogTest {
@@ -67,8 +68,6 @@ class IamDialogTest {
     private lateinit var mockCurrentActivityProvider: CurrentActivityProvider
 
     private lateinit var iamDialog: IamDialog
-    private var scenario: ActivityScenario<EmptyFragmentActivity>? = null
-    private lateinit var iamWebView: IamWebView
 
     @Before
     fun setUp() {
@@ -91,47 +90,36 @@ class IamDialogTest {
         } returns mockJSCommandFactory
 
         mockConcurrentHandlerHolder = mockk(relaxed = true)
-        mockWebViewFactory = mockk(relaxed = true)
+        mockWebViewFactory = org.mockito.kotlin.mock()
         mockCurrentActivityProvider = mockk(relaxed = true)
-        setupMobileEngageComponent(
-            FakeMobileEngageDependencyContainer(
-                timestampProvider = mockTimestampProvider,
-                uuidProvider = mockUuidProvider,
-                webViewFactory = mockWebViewFactory,
-                jsCommandFactoryProvider = mockJSCommandFactoryProvider,
-                iamJsBridgeFactory = mockJsBridgeFactory,
-                concurrentHandlerHolder = mockConcurrentHandlerHolder,
-                currentActivityProvider = mockCurrentActivityProvider
-            )
-        )
+        val component = mockk<MobileEngageComponent>(relaxed = true) {
+            every { timestampProvider } returns mockTimestampProvider
+            every { uuidProvider } returns mockUuidProvider
+            every { webViewFactory } returns mockWebViewFactory
+            every { jsCommandFactoryProvider } returns mockJSCommandFactoryProvider
+            every { iamJsBridgeFactory } returns mockJsBridgeFactory
+            every { concurrentHandlerHolder } returns mockConcurrentHandlerHolder
+            every { currentActivityProvider } returns mockCurrentActivityProvider
+        }
+        setupMobileEngageComponent(component)
         iamDialog = IamDialog(mockTimestampProvider, mockWebViewFactory)
-
-        mockkStatic(Logger::class)
     }
 
     @After
     fun tearDown() {
         tearDownMobileEngageComponent()
-        scenario?.close()
         unmockkAll()
     }
 
-    private fun launchActivityIfNeeded() {
-        if (scenario == null) {
-            scenario = ActivityScenario.launch(EmptyFragmentActivity::class.java)
-            val countDownLatch = CountDownLatch(1)
-            scenario!!.onActivity { activity ->
-                every {
-                    mockCurrentActivityProvider.get()
-                } answers {
-                    activity
-                }
+    private fun unattachedActivity(): Activity = runOnMain { Activity() }
 
-                iamWebView = createWebView()
-                countDownLatch.countDown()
+    private fun useRealWebView(attachedToParent: Boolean = false) {
+        org.mockito.kotlin.doAnswer {
+            val context = it.getArgument<Context>(0)
+            IamWebView(mockConcurrentHandlerHolder, mockJsBridgeFactory, mockJSCommandFactory, context).also { webView ->
+                if (attachedToParent) LinearLayout(context).addView(webView.webView)
             }
-            countDownLatch.await()
-        }
+        }.whenever(mockWebViewFactory).create(org.mockito.kotlin.any())
     }
 
     @Test
@@ -224,11 +212,12 @@ class IamDialogTest {
 
     @Test
     fun testOnCreate_shouldCreateWebView_withFragmentActivity_whenActivityReferenceIsNull() {
-        val fragmentScenario = launchFragment(initialState = Lifecycle.State.CREATED) {
+        launchFragment(initialState = Lifecycle.State.CREATED) {
             iamDialog
-        }
-        fragmentScenario.onFragment { fragment ->
-            verify { mockWebViewFactory.create(fragment.activity!!) }
+        }.use { fragmentScenario ->
+            fragmentScenario.onFragment { fragment ->
+                org.mockito.kotlin.verify(mockWebViewFactory).create(fragment.activity!!)
+            }
         }
     }
 
@@ -251,31 +240,28 @@ class IamDialogTest {
 
     @Test
     fun testInitialization_setsDimAmountToZero() {
-        launchActivityIfNeeded()
-
-        every { mockWebViewFactory.create(any()) } returns iamWebView
+        useRealWebView()
 
         val bundle = Bundle()
         bundle.putString(IamDialog.CAMPAIGN_ID, CAMPAIGN_ID)
         bundle.putString(IamDialog.SID, SID)
         bundle.putString(IamDialog.URL, URL)
         bundle.putString(IamDialog.REQUEST_ID, null)
-        val fragmentScenario = launchFragment(bundle, initialState = Lifecycle.State.CREATED) {
+        launchFragment(bundle, initialState = Lifecycle.State.CREATED) {
             iamDialog
-        }
-        displayDialog(fragmentScenario)
-        fragmentScenario.onFragment {
-            val expected = 0.0f
-            val actual = it.dialog!!.window!!.attributes.dimAmount
-            org.junit.Assert.assertEquals(expected.toDouble(), actual.toDouble(), 0.0000001)
+        }.use { fragmentScenario ->
+            displayDialog(fragmentScenario)
+            fragmentScenario.onFragment {
+                val expected = 0.0f
+                val actual = it.dialog!!.window!!.attributes.dimAmount
+                org.junit.Assert.assertEquals(expected.toDouble(), actual.toDouble(), 0.0000001)
+            }
         }
     }
 
     @Test
     fun testInitialization_setsDialogToFullscreen() {
-        launchActivityIfNeeded()
-
-        every { mockWebViewFactory.create(any()) } returns iamWebView
+        useRealWebView()
 
         val bundle = Bundle()
         bundle.putString(IamDialog.CAMPAIGN_ID, CAMPAIGN_ID)
@@ -283,32 +269,29 @@ class IamDialogTest {
         bundle.putString(IamDialog.URL, URL)
         bundle.putString(IamDialog.REQUEST_ID, null)
 
-        val fragmentScenario = launchFragment(bundle, initialState = Lifecycle.State.CREATED) {
+        launchFragment(bundle, initialState = Lifecycle.State.CREATED) {
             iamDialog
-        }
-
-        fragmentScenario.onFragment {
+        }.use { fragmentScenario ->
             fragmentScenario.moveToState(Lifecycle.State.STARTED)
             fragmentScenario.moveToState(Lifecycle.State.RESUMED)
+            fragmentScenario.onFragment {
+                val windowWidth = it.activity!!.window.decorView.measuredWidth
+                val windowHeight = it.activity!!.window.decorView.measuredHeight
 
-            val windowWidth = it.activity!!.window.decorView.measuredWidth
-            val windowHeight = it.activity!!.window.decorView.measuredHeight
+                val dialogWidth = it.view!!.layoutParams.width
+                val dialogHeight = it.view!!.layoutParams.height
 
-            val dialogWidth = it.view!!.layoutParams.width
-            val dialogHeight = it.view!!.layoutParams.height
-
-            windowHeight shouldBeGreaterThan 0
-            windowWidth shouldBeGreaterThan 0
-            dialogHeight shouldBe -1
-            dialogWidth shouldBe -1
+                windowHeight shouldBeGreaterThan 0
+                windowWidth shouldBeGreaterThan 0
+                dialogHeight shouldBe -1
+                dialogWidth shouldBe -1
+            }
         }
     }
 
     @Test
     fun testDialog_stillVisible_afterOrientationChange() {
-        launchActivityIfNeeded()
-
-        every { mockWebViewFactory.create(any()) } returns iamWebView
+        useRealWebView()
 
         val bundle = Bundle()
         bundle.putString(IamDialog.CAMPAIGN_ID, CAMPAIGN_ID)
@@ -317,28 +300,26 @@ class IamDialogTest {
         bundle.putString(IamDialog.REQUEST_ID, REQUEST_ID_KEY)
         bundle.putSerializable("loading_time", InAppLoadingTime(0, 0))
 
-        val fragmentScenario = launchFragment(bundle, initialState = Lifecycle.State.CREATED) {
+        launchFragment(bundle, initialState = Lifecycle.State.CREATED) {
             iamDialog
-        }
-
-        fragmentScenario.onFragment {
+        }.use { fragmentScenario ->
             fragmentScenario.moveToState(Lifecycle.State.STARTED)
             fragmentScenario.moveToState(Lifecycle.State.RESUMED)
+            fragmentScenario.onFragment {
+                it.activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                it.activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
 
-            it.activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                val windowWidth = it.activity!!.window.decorView.measuredWidth
+                val windowHeight = it.activity!!.window.decorView.measuredHeight
 
-            it.activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                val dialogWidth = it.view!!.layoutParams.width
+                val dialogHeight = it.view!!.layoutParams.height
 
-            val windowWidth = it.activity!!.window.decorView.measuredWidth
-            val windowHeight = it.activity!!.window.decorView.measuredHeight
-
-            val dialogWidth = it.view!!.layoutParams.width
-            val dialogHeight = it.view!!.layoutParams.height
-
-            windowHeight shouldBeGreaterThan 0
-            windowWidth shouldBeGreaterThan 0
-            dialogHeight shouldBe -1
-            dialogWidth shouldBe -1
+                windowHeight shouldBeGreaterThan 0
+                windowWidth shouldBeGreaterThan 0
+                dialogHeight shouldBe -1
+                dialogWidth shouldBe -1
+            }
         }
     }
 
@@ -382,7 +363,7 @@ class IamDialogTest {
             "<html></html>",
             InAppMetaData("123456789", null, null),
             MessageLoadedListener {},
-            mockk(relaxed = true)
+            unattachedActivity()
         )
 
         for (action in actions) {
@@ -405,7 +386,7 @@ class IamDialogTest {
             "<html></html>",
             InAppMetaData("123456789", null, null),
             MessageLoadedListener {},
-            mockk(relaxed = true)
+            unattachedActivity()
         )
 
         iamDialog.onPause()
@@ -436,7 +417,7 @@ class IamDialogTest {
             "<html></html>",
             InAppMetaData("123456789", null, null),
             {},
-            mockk(relaxed = true)
+            unattachedActivity()
         )
 
         iamDialog.onPause()
@@ -453,18 +434,17 @@ class IamDialogTest {
 
     @Test
     fun testOnStart_shouldNotThrowTheSpecifiedChildAlreadyHasAParent_exception() {
-        launchActivityIfNeeded()
-
-        every { mockWebViewFactory.create(any()) } returns iamWebView
+        useRealWebView()
 
         var result: Exception? = null
         try {
-            val fragmentScenario = launchFragment(initialState = Lifecycle.State.CREATED) {
+            launchFragment(initialState = Lifecycle.State.CREATED) {
                 iamDialog
-            }
-            displayDialog(fragmentScenario)
-            fragmentScenario.onFragment {
-                it.activity?.runOnUiThread { it.onStart() }
+            }.use { fragmentScenario ->
+                displayDialog(fragmentScenario)
+                fragmentScenario.onFragment {
+                    it.activity?.runOnUiThread { it.onStart() }
+                }
             }
         } catch (exception: IllegalStateException) {
             result = exception
@@ -475,28 +455,17 @@ class IamDialogTest {
 
     @Test
     fun testOnStart_shouldNotThrowTheSpecifiedWebViewAlreadyHasAParent_exception() {
-        launchActivityIfNeeded()
-
-        every { mockWebViewFactory.create(any()) } returns iamWebView
+        useRealWebView(attachedToParent = true)
 
         var result: Exception? = null
         try {
-
-            runOnMain {
-                val webView = WebView(getTargetContext())
-                LinearLayout(getTargetContext()).addView(webView)
-
-                iamWebView.webView = webView
-            }
-
-            every { mockWebViewFactory.create(any()) } returns iamWebView
-
-            val fragmentScenario = launchFragment(initialState = Lifecycle.State.CREATED) {
+            launchFragment(initialState = Lifecycle.State.CREATED) {
                 iamDialog
-            }
-            displayDialog(fragmentScenario)
-            fragmentScenario.onFragment {
-                it.activity?.runOnUiThread { it.onStart() }
+            }.use { fragmentScenario ->
+                displayDialog(fragmentScenario)
+                fragmentScenario.onFragment {
+                    it.activity?.runOnUiThread { it.onStart() }
+                }
             }
         } catch (exception: IllegalStateException) {
             result = exception
@@ -511,7 +480,7 @@ class IamDialogTest {
         val messageLoadedListener = MessageLoadedListener { }
 
         val mockIamWebView: IamWebView = mockk(relaxed = true)
-        every { mockWebViewFactory.create(any()) } returns mockIamWebView
+        org.mockito.kotlin.doReturn(mockIamWebView).whenever(mockWebViewFactory).create(org.mockito.kotlin.any())
 
         val dialog = IamDialog(
             mobileEngage().timestampProvider,
@@ -520,7 +489,7 @@ class IamDialogTest {
 
         ReflectionTestUtils.setInstanceField(dialog, "iamWebView", mockIamWebView)
 
-        dialog.loadInApp(html, inAppMetaData, messageLoadedListener, mockk(relaxed = true))
+        dialog.loadInApp(html, inAppMetaData, messageLoadedListener, unattachedActivity())
 
         verify(exactly = 0) { mockIamWebView.load(any(), any(), any()) }
     }
@@ -595,6 +564,7 @@ class IamDialogTest {
 
     @Test
     fun testSaveOnScreenTime_shouldLogInAppLogWithMetric() {
+        mockkStatic(Logger::class)
         every { mockTimestampProvider.provideTimestamp() } returns 100L
         val loadingTime = InAppLoadingTime(0L, 150L)
 
@@ -627,6 +597,7 @@ class IamDialogTest {
 
     @Test
     fun testSaveOnScreenTime_shouldLogAppEventLogWithError_whenArgIsNull() {
+        mockkStatic(Logger::class)
         every { mockTimestampProvider.provideTimestamp() } returns 100L
 
         iamDialog.arguments = null
@@ -646,6 +617,7 @@ class IamDialogTest {
 
     @Test
     fun testSaveOnScreenTime_shouldLogAppEventLogWithError_whenCampaignIdIsNull() {
+        mockkStatic(Logger::class)
         every { mockTimestampProvider.provideTimestamp() } returns 100L
 
         val args = Bundle().apply {
@@ -669,6 +641,7 @@ class IamDialogTest {
 
     @Test
     fun testSaveOnScreenTime_shouldLogAppEventLogWithInfo_whenLoadingTimeIsNull() {
+        mockkStatic(Logger::class)
         every { mockTimestampProvider.provideTimestamp() } returns 100L
 
         val args = Bundle().apply {
@@ -696,9 +669,9 @@ class IamDialogTest {
 
     @Test
     fun testDismiss_doesNotThrow_whenStateSaved() {
-        every { mockWebViewFactory.create(any()) } answers {
-            IamWebView(mockConcurrentHandlerHolder, mockJsBridgeFactory, mockJSCommandFactory, firstArg())
-        }
+        org.mockito.kotlin.doAnswer {
+            IamWebView(mockConcurrentHandlerHolder, mockJsBridgeFactory, mockJSCommandFactory, it.getArgument(0))
+        }.whenever(mockWebViewFactory).create(org.mockito.kotlin.any())
 
         val activityScenario = ActivityScenario.launch(EmptyFragmentActivity::class.java)
         val latch = CountDownLatch(1)
@@ -729,18 +702,6 @@ class IamDialogTest {
         activityScenario.moveToState(Lifecycle.State.RESUMED)
         activityScenario.close()
         caughtException shouldBe null
-    }
-
-    private fun createWebView(): IamWebView {
-        val webView = runOnMain {
-            IamWebView(
-                mockConcurrentHandlerHolder,
-                mockJsBridgeFactory,
-                mockJSCommandFactory,
-                mockCurrentActivityProvider.get()
-            )
-        }
-        return webView
     }
 
     private fun displayDialog(fragmentScenario: FragmentScenario<IamDialog>) {

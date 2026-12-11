@@ -5,6 +5,7 @@ import com.emarsys.mobileengage.di.setupMobileEngageComponent
 import com.emarsys.mobileengage.di.tearDownMobileEngageComponent
 import com.emarsys.mobileengage.fake.FakeMobileEngageDependencyContainer
 import com.emarsys.mobileengage.util.waitForTask
+import com.emarsys.testUtil.ExtensionTestUtils.runOnMain
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.After
@@ -21,7 +22,7 @@ class FetchGeofencesActionTest  {
     @Before
     fun setUp() {
         mockGeofenceInternal = mockk(relaxed = true)
-        mockActivity = mockk(relaxed = true)
+        mockActivity = runOnMain { Activity() }
 
         setupMobileEngageComponent(FakeMobileEngageDependencyContainer())
 

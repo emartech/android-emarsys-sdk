@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.whenever
 import java.util.concurrent.CountDownLatch
 
 class JSCommandFactoryTest  {
@@ -47,7 +48,7 @@ class JSCommandFactoryTest  {
 
     @Before
     fun setUp() {
-        mockCurrentActivityProvider = mockk()
+        mockCurrentActivityProvider = org.mockito.kotlin.mock()
         concurrentHandlerHolder = ConcurrentHandlerHolderFactory.create()
         mockInAppInternal = mockk(relaxed = true)
         mockButtonClickedRepository = mockk(relaxed = true)
@@ -170,29 +171,29 @@ class JSCommandFactoryTest  {
     fun testCreate_OpenExternalUrl_shouldTriggerStartActivityOnMainThread_whenActivityIsNotNullAndActivityCanBeResolved() {
         val property = TEST_URL
         val threadSpy = ThreadSpy<Any>()
-        val mockActivity: Activity = mockk(relaxed = true)
+        val mockActivity: Activity = org.mockito.kotlin.mock()
 
-        every { mockCurrentActivityProvider.get() } returns mockActivity
-        every { mockActivity.startActivity(any()) } answers {
+        whenever(mockCurrentActivityProvider.get()).thenReturn(mockActivity)
+        org.mockito.kotlin.doAnswer {
             threadSpy.call()
-            Unit
-        }
+            null
+        }.whenever(mockActivity).startActivity(org.mockito.kotlin.any())
 
         jsCommandFactory.create(JSCommandFactory.CommandType.ON_OPEN_EXTERNAL_URL)
             .invoke(property, JSONObject())
 
-        verify { mockCurrentActivityProvider.get() }
-        verify { mockActivity.startActivity(any()) }
+        org.mockito.kotlin.verify(mockCurrentActivityProvider).get()
+        org.mockito.kotlin.verify(mockActivity).startActivity(org.mockito.kotlin.any())
         threadSpy.verifyCalledOnMainThread()
     }
 
     @Test
     fun testCreate_OpenExternalUrl_shouldThrowException_whenActivityIsNotNullAndActivityCanNotBeResolved() {
         val property = TEST_URL
-        val mockActivity: Activity = mockk(relaxed = true)
+        val mockActivity: Activity = org.mockito.kotlin.mock()
 
-        every { mockCurrentActivityProvider.get() } returns mockActivity
-        every { mockActivity.startActivity(any()) } throws Exception()
+        whenever(mockCurrentActivityProvider.get()).thenReturn(mockActivity)
+        org.mockito.kotlin.doThrow(Exception()).whenever(mockActivity).startActivity(org.mockito.kotlin.any())
 
         val openExternalUrlListener =
             jsCommandFactory.create(JSCommandFactory.CommandType.ON_OPEN_EXTERNAL_URL)
@@ -207,7 +208,7 @@ class JSCommandFactoryTest  {
     @Test
     fun testCreate_OpenExternalUrl_shouldThrowException_whenActivityIsNull() {
         val property = TEST_URL
-        every { mockCurrentActivityProvider.get() } returns null
+        whenever(mockCurrentActivityProvider.get()).thenReturn(null)
 
         val openExternalUrlListener =
             jsCommandFactory.create(JSCommandFactory.CommandType.ON_OPEN_EXTERNAL_URL)

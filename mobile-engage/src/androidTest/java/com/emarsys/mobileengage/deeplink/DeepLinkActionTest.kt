@@ -2,25 +2,36 @@ package com.emarsys.mobileengage.deeplink
 
 import android.app.Activity
 import android.content.Intent
+import com.emarsys.core.concurrency.ConcurrentHandlerHolderFactory
+import com.emarsys.core.handler.ConcurrentHandlerHolder
 import com.emarsys.mobileengage.di.setupMobileEngageComponent
 import com.emarsys.mobileengage.di.tearDownMobileEngageComponent
 import com.emarsys.mobileengage.fake.FakeMobileEngageDependencyContainer
+import com.emarsys.mobileengage.iam.shutdownTestHandlers
 import com.emarsys.mobileengage.util.waitForTask
-import io.mockk.every
+import com.emarsys.testUtil.ExtensionTestUtils.runOnMain
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 
+private class TestDeepLinkActivity(private val intents: List<Intent?>) : Activity() {
+    private var index = 0
+
+    override fun getIntent(): Intent? = intents[index.coerceAtMost(intents.lastIndex)].also { index++ }
+}
+
 class DeepLinkActionTest  {
+    private lateinit var handlers: ConcurrentHandlerHolder
     private lateinit var mockDeepLinkInternal: DeepLinkInternal
     private lateinit var action: DeepLinkAction
 
     @Before
     fun setUp() {
 
-        setupMobileEngageComponent(FakeMobileEngageDependencyContainer())
+        handlers = ConcurrentHandlerHolderFactory.create()
+        setupMobileEngageComponent(FakeMobileEngageDependencyContainer(concurrentHandlerHolder = handlers))
 
         mockDeepLinkInternal = mockk(relaxed = true)
         action = DeepLinkAction(mockDeepLinkInternal)
@@ -28,31 +39,33 @@ class DeepLinkActionTest  {
 
     @After
     fun tearDown() {
-        tearDownMobileEngageComponent()
+        try {
+            shutdownTestHandlers(handlers)
+        } finally {
+            tearDownMobileEngageComponent()
+        }
     }
 
     @Test
     fun testExecute_callsMobileEngageInternal() {
-        val intent: Intent = mockk(relaxed = true)
-        val mockActivity: Activity = mockk(relaxed = true)
-        every { mockActivity.intent } returns intent
+        val intent = Intent()
+        val activity = runOnMain { TestDeepLinkActivity(listOf(intent)) }
 
-        action.execute(mockActivity)
+        action.execute(activity)
 
-        verify { mockDeepLinkInternal.trackDeepLinkOpen(mockActivity, intent, null) }
+        verify(timeout = 5000) { mockDeepLinkInternal.trackDeepLinkOpen(activity, intent, null) }
     }
 
     @Test
     fun testExecute_neverCallsMobileEngageInternal_whenIntentFromActivityIsNull() {
-        val mockActivity: Activity = mockk(relaxed = true)
-        every { mockActivity.intent } returns null
+        val activity = runOnMain { TestDeepLinkActivity(listOf(null)) }
 
-        action.execute(mockActivity)
+        action.execute(activity)
         waitForTask()
 
         verify(exactly = 0) {
             (mockDeepLinkInternal.trackDeepLinkOpen(
-                eq(mockActivity),
+                eq(activity),
                 any(),
                 any()
             ))
@@ -69,11 +82,10 @@ class DeepLinkActionTest  {
 
     @Test
     fun testExecute_doesNotThrow_whenIntentBecomesNull_betweenCheckAndUse() {
-        val intent: Intent = mockk(relaxed = true)
-        val mockActivity: Activity = mockk(relaxed = true)
-        every { mockActivity.intent } returnsMany listOf(intent, null)
+        val intent = Intent()
+        val activity = runOnMain { TestDeepLinkActivity(listOf(intent, null)) }
 
-        action.execute(mockActivity)
+        action.execute(activity)
         waitForTask()
     }
 }

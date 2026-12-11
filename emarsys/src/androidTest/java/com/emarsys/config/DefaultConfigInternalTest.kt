@@ -394,6 +394,7 @@ class DefaultConfigInternalTest {
 
         configInternal.changeApplicationCode(OTHER_APPLICATION_CODE, null)
 
+        verify(timeout = 5000) { mockPushInternal.setPushToken(PUSH_TOKEN, any()) }
         verifyOrder {
             mockPushInternal.pushToken
             mockMobileEngageRequestContext.hasContactIdentification()

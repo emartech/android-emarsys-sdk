@@ -19,6 +19,7 @@ import com.emarsys.mobileengage.service.NotificationData
 import com.emarsys.mobileengage.service.NotificationOperation
 import com.emarsys.testUtil.ConnectionTestUtils
 import com.emarsys.testUtil.DatabaseTestUtils
+import com.emarsys.testUtil.ExtensionTestUtils.runOnMain
 import com.emarsys.testUtil.InstrumentationRegistry
 import com.emarsys.testUtil.IntegrationTestUtils
 import com.emarsys.testUtil.TestUrls.LARGE_IMAGE
@@ -28,6 +29,7 @@ import io.mockk.verify
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.whenever
 import java.util.concurrent.CountDownLatch
 
 class InappNotificationIntegrationTest  {
@@ -77,9 +79,9 @@ class InappNotificationIntegrationTest  {
         } answers {
             completionListenerLatch.countDown()
         }
-        mockCurrentActivityProvider = mockk(relaxed = true)
-        val mockActivity = mockk<Activity>(relaxed = true)
-        every { mockCurrentActivityProvider.get() } returns mockActivity
+        mockCurrentActivityProvider = org.mockito.kotlin.mock()
+        val mockActivity = runOnMain { Activity() }
+        whenever(mockCurrentActivityProvider.get()).thenReturn(mockActivity)
 
         DefaultEmarsysDependencies(baseConfig, object : DefaultEmarsysComponent(baseConfig) {
             override val overlayInAppPresenter: OverlayInAppPresenter

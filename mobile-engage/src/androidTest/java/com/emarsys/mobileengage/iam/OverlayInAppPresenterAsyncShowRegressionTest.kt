@@ -1,8 +1,8 @@
 package com.emarsys.mobileengage.iam
 
+import android.content.Context
 import androidx.fragment.app.FragmentActivity
 import androidx.test.core.app.ActivityScenario
-import com.emarsys.core.activity.TransitionSafeCurrentActivityWatchdog
 import com.emarsys.core.concurrency.ConcurrentHandlerHolderFactory
 import com.emarsys.core.handler.ConcurrentHandlerHolder
 import com.emarsys.core.provider.timestamp.TimestampProvider
@@ -33,7 +33,7 @@ class OverlayInAppPresenterAsyncShowRegressionTest {
     private lateinit var inlineMainHandlers: ConcurrentHandlerHolder
     private lateinit var timestampProvider: TimestampProvider
     private lateinit var webViewFactory: IamWebViewFactory
-    private lateinit var watchdog: TransitionSafeCurrentActivityWatchdog
+    private lateinit var watchdog: TestCurrentActivityWatchdog
     private lateinit var scenario: ActivityScenario<FakeActivity>
     private lateinit var dialog: IamDialog
     private lateinit var presenter: OverlayInAppPresenter
@@ -51,12 +51,14 @@ class OverlayInAppPresenterAsyncShowRegressionTest {
         val jsBridgeFactory = mockk<IamJsBridgeFactory>(relaxed = true) { every { createJsBridge(any()) } returns jsBridge }
         val jsCommandFactory = mockk<JSCommandFactory>(relaxed = true)
         val jsCommandFactoryProvider = mockk<JSCommandFactoryProvider>(relaxed = true) { every { provide() } returns jsCommandFactory }
-        watchdog = mockk(relaxed = true)
+        watchdog = TestCurrentActivityWatchdog(realHandlers.coreHandler)
         scenario = ActivityScenario.launch(FakeActivity::class.java)
         scenario.onActivity { activity ->
             val webView = IamWebView(realHandlers, jsBridgeFactory, jsCommandFactory, activity)
-            webViewFactory = mockk { every { create(any()) } returns webView }
-            every { watchdog.activity() } returns activity
+            webViewFactory = object : IamWebViewFactory(jsBridgeFactory, jsCommandFactoryProvider, realHandlers) {
+                override fun create(context: Context): IamWebView = webView
+            }
+            watchdog.currentActivity = activity
         }
         setupMobileEngageComponent(
             FakeMobileEngageDependencyContainer(
@@ -75,8 +77,12 @@ class OverlayInAppPresenterAsyncShowRegressionTest {
 
     @After
     fun tearDown() {
-        scenario.close()
-        tearDownMobileEngageComponent()
+        try {
+            scenario.close()
+        } finally {
+            tearDownMobileEngageComponent()
+            shutdownTestHandlers(realHandlers)
+        }
     }
 
     @Test
@@ -122,7 +128,7 @@ class OverlayInAppPresenterAsyncShowRegressionTest {
         val fragmentManager = AtomicReference<androidx.fragment.app.FragmentManager>()
         try {
             nextScenario.onActivity { activity ->
-                every { watchdog.activity() } returns activity
+                watchdog.currentActivity = activity
                 fragmentManager.set((activity as FragmentActivity).supportFragmentManager)
                 presenter.present("campaign2", "sid2", "url2", "request2", 0L, "<html><body>Second</body></html>", null)
             }

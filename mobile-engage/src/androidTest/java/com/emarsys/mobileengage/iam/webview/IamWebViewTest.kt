@@ -1,17 +1,16 @@
 package com.emarsys.mobileengage.iam.webview
 
 
-import android.app.Activity
 import androidx.test.core.app.ActivityScenario
 import com.emarsys.core.concurrency.ConcurrentHandlerHolderFactory
 import com.emarsys.core.handler.ConcurrentHandlerHolder
-import com.emarsys.core.provider.activity.CurrentActivityProvider
 import com.emarsys.mobileengage.iam.jsbridge.IamJsBridge
 import com.emarsys.mobileengage.iam.jsbridge.IamJsBridgeFactory
 import com.emarsys.mobileengage.iam.jsbridge.JSCommandFactory
 import com.emarsys.mobileengage.iam.jsbridge.OnAppEventListener
 import com.emarsys.mobileengage.iam.jsbridge.OnCloseListener
 import com.emarsys.mobileengage.iam.model.InAppMetaData
+import com.emarsys.mobileengage.iam.shutdownTestHandlers
 import com.emarsys.testUtil.ExtensionTestUtils.runOnMain
 import com.emarsys.testUtil.fake.FakeActivity
 import io.kotest.matchers.shouldBe
@@ -29,15 +28,12 @@ class IamWebViewTest  {
     private lateinit var concurrentHandlerHolder: ConcurrentHandlerHolder
     private lateinit var mockJSBridgeFactory: IamJsBridgeFactory
     private lateinit var mockCommandFactory: JSCommandFactory
-    private lateinit var mockCurrentActivityProvider: CurrentActivityProvider
     private lateinit var mockJsBridge: IamJsBridge
-    private lateinit var mockActivity: Activity
     private lateinit var scenario: ActivityScenario<FakeActivity>
 
     @Before
     fun setUp() {
         concurrentHandlerHolder = ConcurrentHandlerHolderFactory.create()
-        mockActivity = mockk(relaxed = true)
         mockJsBridge = mockk(relaxed = true)
         val inAppMetaData = InAppMetaData("campaignId", "sid", "url")
 
@@ -49,23 +45,28 @@ class IamWebViewTest  {
 
         scenario = ActivityScenario.launch(FakeActivity::class.java)
         scenario.onActivity { activity ->
-            mockCurrentActivityProvider = mockk(relaxed = true)
-                every { mockCurrentActivityProvider.get() } returns activity
-
-            iamWebView = runOnMain {
-                IamWebView(
-                    concurrentHandlerHolder,
-                    mockJSBridgeFactory,
-                    mockCommandFactory,
-                    mockCurrentActivityProvider.get()
-                )
-            }
+            iamWebView = IamWebView(
+                concurrentHandlerHolder,
+                mockJSBridgeFactory,
+                mockCommandFactory,
+                activity
+            )
         }
     }
 
     @After
     fun tearDown() {
-        scenario.close()
+        try {
+            if (::scenario.isInitialized && ::iamWebView.isInitialized) {
+                scenario.onActivity { iamWebView.purge() }
+            }
+        } finally {
+            try {
+                if (::scenario.isInitialized) scenario.close()
+            } finally {
+                if (::concurrentHandlerHolder.isInitialized) shutdownTestHandlers(concurrentHandlerHolder)
+            }
+        }
     }
 
     @Test

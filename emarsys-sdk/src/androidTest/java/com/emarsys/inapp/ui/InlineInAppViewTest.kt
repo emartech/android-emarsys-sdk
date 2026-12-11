@@ -36,6 +36,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.whenever
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -79,9 +80,8 @@ class InlineInAppViewTest {
                 )
             })
 
-            mockWebViewFactory = mockk(relaxed = true) {
-                every { create(activity) } returns (mockIamWebView)
-            }
+            mockWebViewFactory = org.mockito.kotlin.mock()
+            whenever(mockWebViewFactory.create(activity)).thenReturn(mockIamWebView)
             mockRequestModel = mockk(relaxed = true) {
                 every { id } returns REQUEST_ID
             }
@@ -343,13 +343,12 @@ class InlineInAppViewTest {
             val freshIamWebView = spyk(runOnMain {
                 IamWebView(concurrentHandlerHolder, mockIamJsBridgeFactory, mockJsCommandFactory, activity)
             })
-            val capturingFactory = mockk<IamWebViewFactory>(relaxed = true) {
-                every { create(any()) } answers {
-                    webViewFactoryCalledOnMainThread = Looper.myLooper() == Looper.getMainLooper()
-                    created.countDown()
-                    freshIamWebView
-                }
-            }
+            val capturingFactory = org.mockito.kotlin.mock<IamWebViewFactory>()
+            org.mockito.kotlin.doAnswer {
+                webViewFactoryCalledOnMainThread = Looper.myLooper() == Looper.getMainLooper()
+                created.countDown()
+                freshIamWebView
+            }.whenever(capturingFactory).create(org.mockito.kotlin.any())
             setupEmarsysComponent(
                 FakeDependencyContainer(
                     webViewFactory = capturingFactory,

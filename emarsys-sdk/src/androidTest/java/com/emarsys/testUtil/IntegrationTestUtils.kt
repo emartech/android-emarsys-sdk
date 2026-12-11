@@ -10,8 +10,10 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.emarsys.Emarsys
 import com.emarsys.di.emarsys
 import com.emarsys.di.tearDownEmarsysComponent
-import io.kotest.matchers.shouldBe
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 object IntegrationTestUtils {
 
@@ -21,80 +23,146 @@ object IntegrationTestUtils {
         pushToken: String = "integration_test_push_token"
     ) {
         if (emarsys().clientStateStorage.get() == null) {
-            val latch = CountDownLatch(1)
-            var trackDeviceInfoError: Throwable? = null
-            emarsys().clientServiceInternal.trackDeviceInfo {
-                trackDeviceInfoError = it
-                latch.countDown()
+            requireSuccessfulCompletion("Track device info") { callback ->
+                emarsys().clientServiceInternal.trackDeviceInfo { callback(it) }
             }
-            latch.await()
-            trackDeviceInfoError shouldBe null
         }
 
-        val latchForPushToken = CountDownLatch(2)
-        var errorCause: Throwable? = null
-        Emarsys.push.setPushToken(pushToken) { throwable ->
-            errorCause = throwable
-            latchForPushToken.countDown()
-            Emarsys.setContact(contactFieldId, contactFieldValue) {
-                errorCause = it
-                latchForPushToken.countDown()
+        completeLogin(
+            setPushToken = { callback -> Emarsys.push.setPushToken(pushToken) { callback(it) } },
+            setContact = { callback -> Emarsys.setContact(contactFieldId, contactFieldValue) { callback(it) } }
+        )
+    }
+
+    internal fun completeLogin(
+        setPushToken: ((Throwable?) -> Unit) -> Unit,
+        setContact: ((Throwable?) -> Unit) -> Unit,
+        timeoutMillis: Long = 60_000
+    ) {
+        requireSuccessfulCompletion("Set push token", timeoutMillis, setPushToken)
+        requireSuccessfulCompletion("Set contact", timeoutMillis, setContact)
+    }
+
+    internal fun <T> awaitResult(
+        operation: String,
+        timeoutMillis: Long = 60_000,
+        submit: ((T) -> Unit) -> Unit
+    ): T {
+        val completed = AtomicBoolean(false)
+        val duplicate = AtomicBoolean(false)
+        val result = AtomicReference<T>()
+        val latch = CountDownLatch(1)
+        submit {
+            if (completed.compareAndSet(false, true)) {
+                result.set(it)
+                latch.countDown()
+            } else {
+                duplicate.set(true)
             }
         }
-        latchForPushToken.await()
-        errorCause shouldBe null
+        check(latch.await(timeoutMillis, TimeUnit.MILLISECONDS)) { "$operation timed out" }
+        check(!duplicate.get()) { "$operation called its callback more than once" }
+        return result.get()
+    }
+
+    private fun requireSuccessfulCompletion(
+        operation: String,
+        timeoutMillis: Long = 60_000,
+        submit: ((Throwable?) -> Unit) -> Unit
+    ) {
+        val error = awaitResult(operation, timeoutMillis, submit)
+        if (error != null) throw AssertionError("$operation failed", error)
+    }
+
+    internal fun runCleanupSteps(core: () -> Unit, main: () -> Unit) {
+        var firstFailure: Throwable? = null
+        try {
+            core()
+        } catch (error: Throwable) {
+            firstFailure = error
+        }
+        try {
+            main()
+        } catch (error: Throwable) {
+            val original = firstFailure
+            if (original == null) firstFailure = error
+            else if (original !== error) original.addSuppressed(error)
+        }
+        firstFailure?.let { throw it }
     }
 
     @Synchronized
-    fun tearDownEmarsys(application: Application? = null) {
-        var latch = CountDownLatch(1)
-        emarsys().concurrentHandlerHolder.coreHandler.post {
-            if (application != null) {
-                application.unregisterActivityLifecycleCallbacks(emarsys().activityLifecycleWatchdog)
-                application.unregisterActivityLifecycleCallbacks(emarsys().transitionSafeCurrentActivityWatchdog)
-            }
+    fun tearDownEmarsys(application: Application? = null, timeoutMillis: Long = 60_000) {
+        val component = emarsys()
+        val handlers = component.concurrentHandlerHolder
+        try {
+            runCleanupSteps(
+                core = {
+                    val coreFailure = awaitResult<Throwable?>("Core teardown", timeoutMillis) { callback ->
+                        check(handlers.coreHandler.post {
+                            val failure = try {
+                                if (application != null) {
+                                    application.unregisterActivityLifecycleCallbacks(component.activityLifecycleWatchdog)
+                                    application.unregisterActivityLifecycleCallbacks(component.transitionSafeCurrentActivityWatchdog)
+                                }
 
-            emarsys().clientStateStorage.remove()
-            emarsys().contactFieldValueStorage.remove()
-            emarsys().contactTokenStorage.remove()
-            emarsys().pushTokenStorage.remove()
-            emarsys().refreshTokenStorage.remove()
-            emarsys().deviceInfoPayloadStorage.remove()
+                                component.clientStateStorage.remove()
+                                component.contactFieldValueStorage.remove()
+                                component.contactTokenStorage.remove()
+                                component.pushTokenStorage.remove()
+                                component.refreshTokenStorage.remove()
+                                component.deviceInfoPayloadStorage.remove()
 
-            emarsys().clientServiceStorage.remove()
-            emarsys().eventServiceStorage.remove()
-            emarsys().deepLinkServiceStorage.remove()
-            emarsys().messageInboxServiceStorage.remove()
-            emarsys().predictServiceStorage.remove()
-            latch.countDown()
-        }
-        emarsys().concurrentHandlerHolder.coreLooper.quitSafely()
-        latch.await()
-
-        latch = CountDownLatch(1)
-        emarsys().concurrentHandlerHolder.postOnMain {
-            val lifecycle = ProcessLifecycleOwner.get().lifecycle
-            if (lifecycle is LifecycleRegistry) {
-                repeat(lifecycle.observerCount) {
-                    val observerMap = ReflectionTestUtils.getInstanceField<Any>(lifecycle, "observerMap")
-                    val observer = observerMap
-                        ?.let { ReflectionTestUtils.getInstanceField<Any>(it, "head") }
-                        ?.let { ReflectionTestUtils.getInstanceField<LifecycleObserver>(it, "key") }
-                        ?: return@repeat
-                    ProcessLifecycleOwner.get().lifecycle.removeObserver(observer)
+                                component.clientServiceStorage.remove()
+                                component.eventServiceStorage.remove()
+                                component.deepLinkServiceStorage.remove()
+                                component.messageInboxServiceStorage.remove()
+                                component.predictServiceStorage.remove()
+                                null
+                            } catch (error: Throwable) {
+                                error
+                            }
+                            callback(failure)
+                        }) { "Core teardown was rejected" }
+                        handlers.coreLooper.quitSafely()
+                    }
+                    if (coreFailure != null) throw AssertionError("Core teardown failed", coreFailure)
+                },
+                main = {
+                    val mainFailure = awaitResult<Throwable?>("Main teardown", timeoutMillis) { callback ->
+                        check(handlers.uiHandler.post {
+                            val failure = try {
+                                val lifecycle = ProcessLifecycleOwner.get().lifecycle
+                                if (lifecycle is LifecycleRegistry) {
+                                    repeat(lifecycle.observerCount) {
+                                        val observerMap = ReflectionTestUtils.getInstanceField<Any>(lifecycle, "observerMap")
+                                        val observer = observerMap
+                                            ?.let { ReflectionTestUtils.getInstanceField<Any>(it, "head") }
+                                            ?.let { ReflectionTestUtils.getInstanceField<LifecycleObserver>(it, "key") }
+                                            ?: return@repeat
+                                        ProcessLifecycleOwner.get().lifecycle.removeObserver(observer)
+                                    }
+                                }
+                                null
+                            } catch (error: Throwable) {
+                                error
+                            }
+                            callback(failure)
+                        }) { "Main teardown was rejected" }
+                    }
+                    if (mainFailure != null) throw AssertionError("Main teardown failed", mainFailure)
                 }
+            )
+        } finally {
+            try {
+                handlers.backgroundLooper.quit()
+                handlers.networkLooper.quit()
+                handlers.coreLooper.quit()
+            } finally {
+                tearDownEmarsysComponent()
+                FeatureTestUtils.resetFeatures()
             }
-            latch.countDown()
         }
-        latch.await()
-
-        emarsys().concurrentHandlerHolder.backgroundLooper.quit()
-        emarsys().concurrentHandlerHolder.networkLooper.quit()
-        emarsys().concurrentHandlerHolder.coreLooper.quit()
-
-        tearDownEmarsysComponent()
-
-        FeatureTestUtils.resetFeatures()
     }
 
     fun <T> runOnUiThread(lambda: () -> T): T {

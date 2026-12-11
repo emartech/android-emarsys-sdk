@@ -1,11 +1,11 @@
 package com.emarsys.mobileengage.iam
 
 import android.app.Activity
-import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
-import androidx.test.core.app.ActivityScenario
-import com.emarsys.core.activity.TransitionSafeCurrentActivityWatchdog
+import androidx.lifecycle.LifecycleRegistry
+import androidx.test.platform.app.InstrumentationRegistry
 import com.emarsys.core.concurrency.ConcurrentHandlerHolderFactory
 import com.emarsys.core.handler.ConcurrentHandlerHolder
 import com.emarsys.core.provider.timestamp.TimestampProvider
@@ -13,248 +13,149 @@ import com.emarsys.core.util.log.entry.InAppLoadingTime
 import com.emarsys.mobileengage.iam.dialog.IamDialog
 import com.emarsys.mobileengage.iam.dialog.IamDialogProvider
 import com.emarsys.mobileengage.iam.webview.MessageLoadedListener
-import com.emarsys.testUtil.fake.FakeActivity
-import io.kotest.matchers.shouldBe
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
-import io.mockk.verifyOrder
+import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.inOrder
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
-class OverlayInAppPresenterTest  {
-    companion object {
-        private var SID = "testSid"
-        private var URL = "https://www.emarsys.com"
-    }
+private class TestFragmentActivity(private val manager: FragmentManager) : FragmentActivity() {
+    override fun getSupportFragmentManager(): FragmentManager = manager
+}
 
-    private lateinit var concurrentHandlerHolder: ConcurrentHandlerHolder
-    private lateinit var mockIamDialogProvider: IamDialogProvider
-    private lateinit var mockTimestampProvider: TimestampProvider
-    private lateinit var mockCurrentActivityProvider: TransitionSafeCurrentActivityWatchdog
-    private lateinit var mockIamDialog: IamDialog
-
-    private lateinit var inAppPresenter: OverlayInAppPresenter
+class OverlayInAppPresenterTest {
+    private lateinit var handlers: ConcurrentHandlerHolder
+    private lateinit var dialog: IamDialog
+    private lateinit var timestampProvider: TimestampProvider
+    private lateinit var watchdog: TestCurrentActivityWatchdog
+    private lateinit var presenter: OverlayInAppPresenter
 
     @Before
     fun setUp() {
-        concurrentHandlerHolder = ConcurrentHandlerHolderFactory.create()
-        mockIamDialog = mockk(relaxed = true)
-        mockIamDialogProvider = mockk(relaxed = true)
-        every {
-            mockIamDialogProvider.provideDialog(
-                any(),
-                any(),
-                any(),
-                any()
-            )
-        } returns mockIamDialog
+        handlers = ConcurrentHandlerHolderFactory.create()
+        dialog = mock()
+        whenever(dialog.lifecycle).thenReturn(LifecycleRegistry.createUnsafe(dialog))
+        val provider = mock<IamDialogProvider>()
+        whenever(provider.provideDialog(any(), any(), any(), any())).thenReturn(dialog)
+        timestampProvider = mock()
+        watchdog = TestCurrentActivityWatchdog(handlers.coreHandler)
+        presenter = OverlayInAppPresenter(handlers, provider, timestampProvider, watchdog)
+    }
 
-        mockTimestampProvider = mockk(relaxed = true)
-        mockCurrentActivityProvider = mockk(relaxed = true)
+    @After
+    fun tearDown() {
+        shutdownTestHandlers(handlers)
+    }
 
-        inAppPresenter = OverlayInAppPresenter(
-            concurrentHandlerHolder,
-            mockIamDialogProvider,
-            mockTimestampProvider,
-            mockCurrentActivityProvider,
-        )
+    private fun availableActivity(manager: FragmentManager = mock()): FragmentManager {
+        val activity = AtomicReference<Activity>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { activity.set(TestFragmentActivity(manager)) }
+        watchdog.currentActivity = activity.get()
+        return manager
+    }
+
+    private fun present(startTimestamp: Long = 0L, listener: MessageLoadedListener = MessageLoadedListener {}) {
+        presenter.present("1", "testSid", "https://www.emarsys.com", "requestId", startTimestamp,
+            "<html><body><p>Hello</p></body></html>", listener)
+    }
+
+    private fun await(latch: CountDownLatch) {
+        assertTrue("Presenter callback did not arrive", latch.await(5, TimeUnit.SECONDS))
+    }
+
+    private fun drainMain() {
+        val done = CountDownLatch(1)
+        assertTrue(handlers.uiHandler.post { done.countDown() })
+        await(done)
     }
 
     @Test
     fun testPresent_shouldShowDialog_evenWhen_loadInAppDoesNotInvokeListenerSynchronously() {
-        val scenario = ActivityScenario.launch(FakeActivity::class.java)
-        val showCalled = CountDownLatch(1)
-        every { mockIamDialog.show(any<FragmentManager>(), any()) } answers { showCalled.countDown() }
+        availableActivity()
+        val shown = CountDownLatch(1)
+        doAnswer { shown.countDown(); null }.whenever(dialog).show(any<FragmentManager>(), any())
 
-        Thread {
-            scenario.onActivity { activity ->
-                every { mockCurrentActivityProvider.activity() } returns activity
+        present()
 
-                inAppPresenter.present(
-                    "1",
-                    SID,
-                    URL,
-                    "requestId",
-                    0L,
-                    "<html><body><p>Hello</p></body></html>"
-                ) {}
-            }
-        }.start()
-
-        showCalled.await(5, TimeUnit.SECONDS) shouldBe true
-        scenario.close()
-        verify { mockIamDialog.show(any<FragmentManager>(), any()) }
+        await(shown)
+        verify(dialog).show(any<FragmentManager>(), any())
     }
 
     @Test
     fun testPresent_shouldCallLoadInApp_beforeShow() {
-        val scenario = ActivityScenario.launch(FakeActivity::class.java)
-        val showCalled = CountDownLatch(1)
-        every { mockIamDialog.show(any<FragmentManager>(), any()) } answers { showCalled.countDown() }
+        availableActivity()
+        val shown = CountDownLatch(1)
+        doAnswer { shown.countDown(); null }.whenever(dialog).show(any<FragmentManager>(), any())
 
-        Thread {
-            scenario.onActivity { activity ->
-                every { mockCurrentActivityProvider.activity() } returns activity
+        present()
 
-                inAppPresenter.present(
-                    "1",
-                    SID,
-                    URL,
-                    "requestId",
-                    0L,
-                    "<html><body><p>Hello</p></body></html>"
-                ) {}
-            }
-        }.start()
-
-        showCalled.await(5, TimeUnit.SECONDS) shouldBe true
-        scenario.close()
-        verifyOrder {
-            mockIamDialog.loadInApp(any(), any(), any(), any())
-            mockIamDialog.show(any<FragmentManager>(), any())
+        await(shown)
+        inOrder(dialog) {
+            verify(dialog).loadInApp(any(), any(), any(), any())
+            verify(dialog).show(any<FragmentManager>(), any())
         }
     }
 
     @Test
     fun testPresent_shouldCallCallback_andRecordLoadingTime_whenPageLoadedListenerFires() {
-        val scenario = ActivityScenario.launch(FakeActivity::class.java)
-        val callbackCalled = CountDownLatch(1)
-        every { mockTimestampProvider.provideTimestamp() } returns 99L
-        every { mockIamDialog.loadInApp(any(), any(), any(), any()) } answers {
-            (args[2] as MessageLoadedListener).onMessageLoaded()
-        }
+        availableActivity()
+        val done = CountDownLatch(1)
+        whenever(timestampProvider.provideTimestamp()).thenReturn(99L)
+        doAnswer { it.getArgument<MessageLoadedListener>(2).onMessageLoaded(); null }
+            .whenever(dialog).loadInApp(any(), any(), any(), any())
 
-        Thread {
-            scenario.onActivity { activity ->
-                every { mockCurrentActivityProvider.activity() } returns activity
+        present(42L, MessageLoadedListener { done.countDown() })
 
-                inAppPresenter.present(
-                    "1",
-                    SID,
-                    URL,
-                    "requestId",
-                    42L,
-                    "<html><body><p>Hello</p></body></html>"
-                ) {
-                    callbackCalled.countDown()
-                }
-            }
-        }.start()
-
-        callbackCalled.await(5, TimeUnit.SECONDS) shouldBe true
-        scenario.close()
-        verify { mockIamDialog.setInAppLoadingTime(InAppLoadingTime(42L, 99L)) }
+        await(done)
+        verify(dialog).setInAppLoadingTime(InAppLoadingTime(42L, 99L))
     }
 
     @Test
     fun testPresent_shouldNotShowDialog_whenActivity_isUsed() {
-        val activity: Activity = mockk(relaxed = true)
-        val countDownLatch = CountDownLatch(1)
-        var callbackCalled = false
-        Thread {
-            every { mockCurrentActivityProvider.activity() } returns activity
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { watchdog.currentActivity = Activity() }
+        val done = CountDownLatch(1)
 
-            inAppPresenter.present(
-                "1",
-                SID,
-                URL,
-                "requestId",
-                0L,
-                "<html><body><p>Hello</p></body></html>"
-            ) {
-                callbackCalled = true
-                countDownLatch.countDown()
-            }
-        }.start()
-        countDownLatch.await()
+        present(listener = MessageLoadedListener { done.countDown() })
 
-        verify(exactly = 0) { mockIamDialog.show(any<FragmentManager>(), any()) }
-        callbackCalled shouldBe true
-
+        await(done)
+        drainMain()
+        verify(dialog, never()).show(any<FragmentManager>(), any())
     }
 
     @Test
     fun testPresent_shouldNotShowDialog_whenAnotherDialog_isAlreadyShown() {
-        val activity: AppCompatActivity = mockk(relaxed = true)
-        val fragmentManager: FragmentManager = mockk(relaxed = true)
-        val fragment: Fragment = mockk(relaxed = true)
-        val countDownLatch = CountDownLatch(1)
-        var callbackCalled = false
-        Thread {
-            every {
-                mockIamDialogProvider.provideDialog(
-                    any<String>(),
-                    any(),
-                    any(),
-                    any()
-                )
-            } returns mockIamDialog
+        val manager = mock<FragmentManager>()
+        whenever(manager.findFragmentByTag(IamDialog.TAG)).thenReturn(mock<Fragment>())
+        availableActivity(manager)
+        val done = CountDownLatch(1)
 
-            every { mockCurrentActivityProvider.activity() } returns activity
-            every { activity.supportFragmentManager } returns fragmentManager
-            every { fragmentManager.findFragmentByTag("MOBILE_ENGAGE_IAM_DIALOG_TAG") } returns fragment
+        present(listener = MessageLoadedListener { done.countDown() })
 
-            inAppPresenter.present(
-                "1",
-                SID,
-                URL,
-                "requestId",
-                0L,
-                "<html><body><p>Hello</p></body></html>"
-            ) {
-                callbackCalled = true
-                countDownLatch.countDown()
-            }
-        }.start()
-        countDownLatch.await()
-
-        verify(exactly = 0) { mockIamDialog.show(any<FragmentManager>(), any()) }
-        callbackCalled shouldBe true
-
+        await(done)
+        drainMain()
+        verify(dialog, never()).show(any<FragmentManager>(), any())
     }
 
     @Test
     fun testPresent_shouldNotShowDialog_whenFragmentManager_isInSavedState() {
-        val activity: AppCompatActivity = mockk(relaxed = true)
-        val fragmentManager: FragmentManager = mockk(relaxed = true)
-        val countDownLatch = CountDownLatch(1)
-        every { mockIamDialog.loadInApp(any(), any(), any(), any()) } answers {
-            (args[2] as MessageLoadedListener).onMessageLoaded()
-        }
-        var callbackCalled = false
-        Thread {
-            every {
-                mockIamDialogProvider.provideDialog(
-                    any<String>(),
-                    any(),
-                    any(),
-                    any()
-                )
-            } returns mockIamDialog
+        val manager = mock<FragmentManager>()
+        whenever(manager.isStateSaved).thenReturn(true)
+        availableActivity(manager)
+        val done = CountDownLatch(1)
 
-            every { mockCurrentActivityProvider.activity() } returns activity
-            every { activity.supportFragmentManager } returns fragmentManager
-            every { fragmentManager.isStateSaved } returns true
-            every { fragmentManager.findFragmentByTag("MOBILE_ENGAGE_IAM_DIALOG_TAG") } returns null
+        present(listener = MessageLoadedListener { done.countDown() })
 
-            inAppPresenter.present(
-                "1",
-                SID,
-                URL,
-                "requestId",
-                0L,
-                "<html><body><p>Hello</p></body></html>"
-            ) {
-                callbackCalled = true
-                countDownLatch.countDown()
-            }
-        }.start()
-        countDownLatch.await()
-
-        verify(exactly = 0) { mockIamDialog.show(any<FragmentManager>(), any()) }
-        callbackCalled shouldBe true
+        await(done)
+        drainMain()
+        verify(dialog, never()).show(any<FragmentManager>(), any())
     }
 }

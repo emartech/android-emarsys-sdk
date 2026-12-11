@@ -12,6 +12,7 @@ import com.emarsys.core.provider.uuid.UUIDProvider
 import com.emarsys.core.request.RequestManager
 import com.emarsys.core.request.model.RequestModel
 import com.emarsys.mobileengage.MobileEngageRequestContext
+import com.emarsys.testUtil.ExtensionTestUtils.runOnMain
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -21,7 +22,7 @@ import org.junit.Before
 import org.junit.Test
 
 class DefaultDeepLinkInternalTest  {
-    private lateinit var mockActivity: Activity
+    private lateinit var activity: Activity
     private lateinit var deepLinkInternal: DeepLinkInternal
     private lateinit var mockManager: RequestManager
     private lateinit var requestContext: MobileEngageRequestContext
@@ -32,7 +33,7 @@ class DefaultDeepLinkInternalTest  {
 
     @Before
     fun init() {
-        mockActivity = mockk(relaxed = true)
+        activity = runOnMain { Activity() }
         mockManager = mockk(relaxed = true)
         mockTimestampProvider = mockk(relaxed = true)
         mockUuidProvider = mockk(relaxed = true)
@@ -63,7 +64,7 @@ class DefaultDeepLinkInternalTest  {
     @Test
     fun testTrackDeepLink_doesNotCrashOnNonHierarchicalUris() {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("mailto:a@b.com"))
-        deepLinkInternal.trackDeepLinkOpen(mockActivity, intent, null)
+        deepLinkInternal.trackDeepLinkOpen(activity, intent, null)
     }
 
     @Test
@@ -88,7 +89,7 @@ class DefaultDeepLinkInternalTest  {
 
         val requestModelSlot = slot<RequestModel>()
 
-        deepLinkInternal.trackDeepLinkOpen(mockActivity, intent, null)
+        deepLinkInternal.trackDeepLinkOpen(activity, intent, null)
 
         verify { mockManager.submit(capture(requestModelSlot), null) }
         assertRequestModels(expected, requestModelSlot.captured)
@@ -102,39 +103,38 @@ class DefaultDeepLinkInternalTest  {
             Uri.parse("https://demo-mobileengage.emarsys.net/something?fancy_url=1&ems_dl=1_2_3_4_5")
         )
 
-        deepLinkInternal.trackDeepLinkOpen(mockActivity, intent, completionListener)
+        deepLinkInternal.trackDeepLinkOpen(activity, intent, completionListener)
         verify { mockManager.submit(any(), completionListener) }
     }
 
     @Test
     fun testTrackDeepLink_setsClickedFlag_onIntentBundle() {
-        val originalIntent: Intent = mockk(relaxed = true)
-        every { mockActivity.intent } returns originalIntent
+        val originalIntent = Intent()
+        runOnMain { activity.intent = originalIntent }
         val currentIntent = Intent(
             Intent.ACTION_VIEW,
             Uri.parse("https://demo-mobileengage.emarsys.net/something?fancy_url=1&ems_dl=1_2_3_4_5")
         )
-        deepLinkInternal.trackDeepLinkOpen(mockActivity, currentIntent, null)
-        verify { originalIntent.putExtra("ems_deep_link_tracked", true) }
+        deepLinkInternal.trackDeepLinkOpen(activity, currentIntent, null)
+        originalIntent.getBooleanExtra("ems_deep_link_tracked", false) shouldBe true
     }
 
     @Test
     fun testTrackDeepLink_doesNotCallRequestManager_whenTrackedFlagIsSet() {
-        val intentFromActivity: Intent = mockk(relaxed = true)
-        every { mockActivity.intent } returns intentFromActivity
-        every { intentFromActivity.getBooleanExtra("ems_deep_link_tracked", false) } returns true
+        val intentFromActivity = Intent().putExtra("ems_deep_link_tracked", true)
+        runOnMain { activity.intent = intentFromActivity }
         val currentIntent = Intent(
             Intent.ACTION_VIEW,
             Uri.parse("https://demo-mobileengage.emarsys.net/something?fancy_url=1&ems_dl=1_2_3_4_5")
         )
-        deepLinkInternal.trackDeepLinkOpen(mockActivity, currentIntent, null)
+        deepLinkInternal.trackDeepLinkOpen(activity, currentIntent, null)
         verify(exactly = 0) { mockManager.submit(any(), any()) }
     }
 
     @Test
     fun testTrackDeepLink_doesNotCallRequestManager_whenDataIsNull() {
         val intent = Intent()
-        deepLinkInternal.trackDeepLinkOpen(mockActivity, intent, null)
+        deepLinkInternal.trackDeepLinkOpen(activity, intent, null)
         verify(exactly = 0) { mockManager.submit(any(), any()) }
     }
 
@@ -144,7 +144,7 @@ class DefaultDeepLinkInternalTest  {
             Intent.ACTION_VIEW,
             Uri.parse("https://demo-mobileengage.emarsys.net/something?fancy_url=1&other=1_2_3_4_5")
         )
-        deepLinkInternal.trackDeepLinkOpen(mockActivity, intent, null)
+        deepLinkInternal.trackDeepLinkOpen(activity, intent, null)
         verify(exactly = 0) { mockManager.submit(any(), any()) }
     }
 

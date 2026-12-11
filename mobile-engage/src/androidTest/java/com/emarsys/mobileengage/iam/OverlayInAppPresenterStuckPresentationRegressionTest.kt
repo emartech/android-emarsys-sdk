@@ -2,10 +2,8 @@ package com.emarsys.mobileengage.iam
 
 import android.content.Context
 import androidx.fragment.app.FragmentActivity
-import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
-import com.emarsys.core.activity.TransitionSafeCurrentActivityWatchdog
 import com.emarsys.core.concurrency.ConcurrentHandlerHolderFactory
 import com.emarsys.core.handler.ConcurrentHandlerHolder
 import com.emarsys.core.provider.timestamp.TimestampProvider
@@ -31,7 +29,6 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 private class ControllableIamWebView(
     handlers: ConcurrentHandlerHolder,
@@ -47,7 +44,7 @@ private class ControllableIamWebView(
 
 class OverlayInAppPresenterStuckPresentationRegressionTest {
     private lateinit var handlers: ConcurrentHandlerHolder
-    private lateinit var watchdog: TransitionSafeCurrentActivityWatchdog
+    private lateinit var watchdog: TestCurrentActivityWatchdog
     private lateinit var scenario: ActivityScenario<FakeActivity>
     private lateinit var presenter: OverlayInAppPresenter
     private val pageLoadCompletes = AtomicBoolean(false)
@@ -65,7 +62,7 @@ class OverlayInAppPresenterStuckPresentationRegressionTest {
             override fun create(context: Context): IamWebView =
                 ControllableIamWebView(handlers, jsBridgeFactory, jsCommandFactory, context, pageLoadCompletes)
         }
-        watchdog = mockk(relaxed = true)
+        watchdog = TestCurrentActivityWatchdog(handlers.coreHandler)
         setupMobileEngageComponent(
             FakeMobileEngageDependencyContainer(
                 timestampProvider = timestampProvider,
@@ -87,8 +84,12 @@ class OverlayInAppPresenterStuckPresentationRegressionTest {
 
     @After
     fun tearDown() {
-        scenario.close()
-        tearDownMobileEngageComponent()
+        try {
+            scenario.close()
+        } finally {
+            tearDownMobileEngageComponent()
+            shutdownTestHandlers(handlers)
+        }
     }
 
     @Test
@@ -150,7 +151,7 @@ class OverlayInAppPresenterStuckPresentationRegressionTest {
     }
 
     private fun launch(): ActivityScenario<FakeActivity> = ActivityScenario.launch(FakeActivity::class.java).also { next ->
-        next.onActivity { activity -> every { watchdog.activity() } returns activity }
+        next.onActivity { activity -> watchdog.currentActivity = activity }
     }
 
     private fun present(target: ActivityScenario<FakeActivity>, listener: MessageLoadedListener? = null) {
@@ -160,10 +161,11 @@ class OverlayInAppPresenterStuckPresentationRegressionTest {
     }
 
     private fun awaitDialogAdded(target: ActivityScenario<FakeActivity>): Boolean = awaitTrue {
-        val fragmentManager = AtomicReference<FragmentManager>()
-        target.onActivity { fragmentManager.set((it as FragmentActivity).supportFragmentManager) }
         val result = AtomicBoolean(false)
-        target.onActivity { result.set(fragmentManager.get().findFragmentByTag(IamDialog.TAG) != null) }
+        target.onActivity {
+            val fragmentManager = (it as FragmentActivity).supportFragmentManager
+            result.set(fragmentManager.findFragmentByTag(IamDialog.TAG) != null)
+        }
         result.get()
     }
 

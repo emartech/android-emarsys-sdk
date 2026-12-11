@@ -21,6 +21,7 @@ import com.emarsys.di.emarsys
 import com.emarsys.mobileengage.push.PushTokenProvider
 import com.emarsys.testUtil.ConnectionTestUtils
 import com.emarsys.testUtil.DatabaseTestUtils
+import com.emarsys.testUtil.ExtensionTestUtils.runOnMain
 import com.emarsys.testUtil.InstrumentationRegistry
 import com.emarsys.testUtil.IntegrationTestUtils
 import com.emarsys.testUtil.RetryUtils
@@ -211,8 +212,7 @@ class MobileEngageIntegrationTest  {
     @Test
     fun testDeepLinkOpen() {
         Thread.sleep(1000)
-        val activity = mockk<Activity>(relaxed = true)
-        every { activity.intent } returns Intent()
+        val activity = runOnMain { Activity().apply { intent = Intent() } }
 
         val intent = Intent(
             Intent.ACTION_VIEW,

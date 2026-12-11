@@ -21,10 +21,11 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkAll
-import java.util.concurrent.CountDownLatch
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.whenever
+import java.util.concurrent.CountDownLatch
 
 class IamDialogDismisserTest {
 
@@ -43,7 +44,7 @@ class IamDialogDismisserTest {
     @Before
     fun setUp() {
         mockTimestampProvider = mockk(relaxed = true)
-        mockWebViewFactory = mockk(relaxed = true)
+        mockWebViewFactory = org.mockito.kotlin.mock()
 
         val mockUuidProvider: UUIDProvider = mockk(relaxed = true)
         every { mockUuidProvider.provideId() } returns "uuid"
@@ -61,9 +62,9 @@ class IamDialogDismisserTest {
         }
         val jsCommandFactory = mockk<JSCommandFactory>(relaxed = true)
         val concurrentHandlerHolder = mockk<ConcurrentHandlerHolder>(relaxed = true)
-        every { mockWebViewFactory.create(any()) } answers {
-            IamWebView(concurrentHandlerHolder, jsBridgeFactory, jsCommandFactory, firstArg())
-        }
+        org.mockito.kotlin.doAnswer {
+            IamWebView(concurrentHandlerHolder, jsBridgeFactory, jsCommandFactory, it.getArgument(0))
+        }.whenever(mockWebViewFactory).create(org.mockito.kotlin.any())
 
         iamDialog = IamDialog(mockTimestampProvider, mockWebViewFactory)
     }

@@ -1,6 +1,8 @@
 package com.emarsys.mobileengage.iam
 
+import android.app.Activity
 import com.emarsys.core.provider.timestamp.TimestampProvider
+import com.emarsys.testUtil.ExtensionTestUtils.runOnMain
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -38,7 +40,7 @@ class PushToInAppActionTest  {
     @Test
     fun testExecute_runsWithCorrectParams() {
         every { mockTimestampProvider.provideTimestamp() } returns TIMESTAMP
-        pushToInAppAction.execute(mockk(relaxed = true))
+        pushToInAppAction.execute(runOnMain { Activity() })
 
         verify {
             mockOverlayInAppPresenter.present(

@@ -7,6 +7,7 @@ import io.mockk.every
 import io.mockk.mockk
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.whenever
 
 class ConfigLoaderTest  {
     companion object {
@@ -24,13 +25,8 @@ class ConfigLoaderTest  {
     @Before
     fun setUp() {
         mockSharedPreferences = mockk(relaxed = true)
-        mockApplication = mockk(relaxed = true)
-        every {
-            mockApplication.getSharedPreferences(
-                SHARED_PREF_NAME,
-                0
-            )
-        } returns mockSharedPreferences
+        mockApplication = org.mockito.kotlin.mock()
+        whenever(mockApplication.getSharedPreferences(SHARED_PREF_NAME, 0)).thenReturn(mockSharedPreferences)
 
         configLoader = ConfigLoader()
     }

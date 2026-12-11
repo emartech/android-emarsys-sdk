@@ -33,6 +33,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.whenever
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -64,7 +65,8 @@ class InlineInAppViewSetupAndLazyWebViewRegressionTest {
             mockIamWebView = spyk(runOnMain {
                 IamWebView(concurrentHandlerHolder, jsBridgeFactory, jsCommandFactory, activity)
             })
-            mockWebViewFactory = mockk(relaxed = true) { every { create(any()) } returns mockIamWebView }
+            mockWebViewFactory = org.mockito.kotlin.mock()
+            whenever(mockWebViewFactory.create(org.mockito.kotlin.any())).thenReturn(mockIamWebView)
             mockRequestModel = mockk(relaxed = true) { every { id } returns REQUEST_ID }
             mockResponseModel = mockk(relaxed = true) { every { requestModel } returns mockRequestModel }
             mockRequestManager = mockk(relaxed = true)
@@ -111,7 +113,7 @@ class InlineInAppViewSetupAndLazyWebViewRegressionTest {
         }
         runOnMain {}
 
-        verify(exactly = 0) { mockWebViewFactory.create(any()) }
+        org.mockito.kotlin.verify(mockWebViewFactory, org.mockito.kotlin.never()).create(org.mockito.kotlin.any())
     }
 
     @Test
@@ -137,14 +139,14 @@ class InlineInAppViewSetupAndLazyWebViewRegressionTest {
         respondWith(JSONObject("""{"inlineMessages":[{"campaignId":"765","html":"<html>Hello</html>","viewId":"$VIEW_ID"}]}"""))
         lateinit var view: InlineInAppView
         scenario.onActivity { activity -> view = InlineInAppView(activity) }
-        verify(exactly = 0) { mockWebViewFactory.create(any()) }
+        org.mockito.kotlin.verify(mockWebViewFactory, org.mockito.kotlin.never()).create(org.mockito.kotlin.any())
         val completed = CountDownLatch(1)
         view.onCompletionListener = CompletionListener { completed.countDown() }
 
         view.loadInApp(VIEW_ID)
 
         completed.await(5, TimeUnit.SECONDS) shouldBe true
-        verify(exactly = 1) { mockWebViewFactory.create(any()) }
+        org.mockito.kotlin.verify(mockWebViewFactory).create(org.mockito.kotlin.any())
     }
 
     @Test
@@ -159,7 +161,7 @@ class InlineInAppViewSetupAndLazyWebViewRegressionTest {
 
         completed.await(5, TimeUnit.SECONDS) shouldBe true
         runOnMain {}
-        verify(exactly = 0) { mockWebViewFactory.create(any()) }
+        org.mockito.kotlin.verify(mockWebViewFactory, org.mockito.kotlin.never()).create(org.mockito.kotlin.any())
     }
 
     @Test
@@ -172,7 +174,7 @@ class InlineInAppViewSetupAndLazyWebViewRegressionTest {
                 .getLayout(com.emarsys.test.R.layout.regression_inline_in_app)
             try {
                 val view = LayoutInflater.from(activity).inflate(parser, null) as InlineInAppView
-                verify(exactly = 0) { mockWebViewFactory.create(any()) }
+                org.mockito.kotlin.verify(mockWebViewFactory, org.mockito.kotlin.never()).create(org.mockito.kotlin.any())
                 activity.setContentView(view)
             } finally {
                 parser.close()

@@ -7,9 +7,9 @@ import com.emarsys.core.api.result.CompletionListener
 import com.emarsys.di.FakeDependencyContainer
 import com.emarsys.di.setupEmarsysComponent
 import com.emarsys.mobileengage.deeplink.DeepLinkInternal
+import com.emarsys.testUtil.ExtensionTestUtils.runOnMain
 import com.emarsys.testUtil.IntegrationTestUtils
 import io.mockk.mockk
-import io.mockk.verify
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -22,9 +22,9 @@ class DeepLinkTest  {
 
     @Before
     fun setUp() {
-        mockActivity = mockk(relaxed = true)
+        mockActivity = runOnMain { Activity() }
         mockCompletionListener = mockk(relaxed = true)
-        mockDeepLinkInternal = mockk(relaxed = true)
+        mockDeepLinkInternal = org.mockito.kotlin.mock()
         deeplinkApi = DeepLink()
 
         setupEmarsysComponent(FakeDependencyContainer(
@@ -40,6 +40,6 @@ class DeepLinkTest  {
     fun testDeepLinkApi_delegatesToInternal() {
         val intent = Intent()
         deeplinkApi.trackDeepLinkOpen(mockActivity, intent, mockCompletionListener)
-        verify { mockDeepLinkInternal.trackDeepLinkOpen(mockActivity, intent, mockCompletionListener) }
+        org.mockito.kotlin.verify(mockDeepLinkInternal).trackDeepLinkOpen(mockActivity, intent, mockCompletionListener)
     }
 }

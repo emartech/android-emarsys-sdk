@@ -72,6 +72,7 @@ import com.emarsys.predict.response.XPResponseHandler
 import com.emarsys.push.PushApi
 import com.emarsys.testUtil.CollectionTestUtils.getElementByType
 import com.emarsys.testUtil.CollectionTestUtils.numberOfElementsIn
+import com.emarsys.testUtil.ExtensionTestUtils.runOnMain
 import com.emarsys.testUtil.InstrumentationRegistry.Companion.getTargetContext
 import com.emarsys.testUtil.IntegrationTestUtils
 import com.emarsys.testUtil.ReflectionTestUtils.getInstanceField
@@ -172,7 +173,7 @@ class EmarsysTest {
         mockCoreSQLiteDatabase = mockk(relaxed = true)
         mockMobileEngageInternal = mockk(relaxed = true)
         mockDeepLinkInternal = mockk(relaxed = true)
-        mockDeepLinkApi = mockk(relaxed = true)
+        mockDeepLinkApi = org.mockito.kotlin.mock()
         mockLoggingDeepLinkApi = mockk(relaxed = true)
         mockEventServiceInternal = mockk(relaxed = true)
         mockEventServiceApi = mockk(relaxed = true)
@@ -921,12 +922,12 @@ class EmarsysTest {
     @Test
     fun testTrackDeepLink_delegatesTo_deepLinkApi() {
         setup(createConfig().applicationCode(APPLICATION_CODE).build())
-        val mockActivity: Activity = mockk(relaxed = true)
+        val mockActivity = runOnMain { Activity() }
         val mockIntent: Intent = mockk(relaxed = true)
         trackDeepLink(mockActivity, mockIntent)
 
         runBlockingOnCoreSdkThread {
-            verify { mockDeepLinkApi.trackDeepLinkOpen(mockActivity, mockIntent, null) }
+            org.mockito.kotlin.verify(mockDeepLinkApi).trackDeepLinkOpen(mockActivity, mockIntent, null)
         }
     }
 
