@@ -1,6 +1,5 @@
 package com.emarsys.mobileengage.service
 
-import android.app.Activity
 import android.app.PendingIntent
 import android.app.PendingIntent.FLAG_IMMUTABLE
 import android.app.PendingIntent.FLAG_UPDATE_CURRENT
@@ -10,7 +9,6 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import com.emarsys.core.util.AndroidVersionUtils.isBelowUpsideDownCake
 import com.emarsys.core.util.AndroidVersionUtils.isUpsideDownCake
-import com.emarsys.core.util.AndroidVersionUtils.isUpsideDownCakeOrHigher
 import com.emarsys.core.util.AndroidVersionUtils.isVanillaIceCreamOrHigher
 import com.emarsys.mobileengage.di.setupMobileEngageComponent
 import com.emarsys.mobileengage.fake.FakeMobileEngageDependencyContainer
@@ -27,11 +25,16 @@ import io.mockk.verify
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.mockito.Mockito
 
-class IntentUtilsTest  {
+class IntentUtilsTest {
+
     private companion object {
-        const val BACKGROUND_ACTIVITY_CREATOR_START_MODE_KEY = "android.activity.pendingIntentCreatorBackgroundActivityStartMode"
-        const val BACKGROUND_ACTIVITY_START_MODE_KEY = "android.pendingIntent.backgroundActivityAllowed"
+        const val BACKGROUND_ACTIVITY_CREATOR_START_MODE_KEY =
+            "android.activity.pendingIntentCreatorBackgroundActivityStartMode"
+        const val BACKGROUND_ACTIVITY_START_MODE_KEY =
+            "android.pendingIntent.backgroundActivityAllowed"
+
         const val TITLE = "title"
         const val BODY = "body"
         const val CHANNEL_ID = "channelId"
@@ -40,6 +43,7 @@ class IntentUtilsTest  {
         const val SID = "test sid"
         const val SMALL_RESOURCE_ID = 123
         const val COLOR_RESOURCE_ID = 456
+
         val notificationData = NotificationData(
             null,
             null,
@@ -61,28 +65,39 @@ class IntentUtilsTest  {
     }
 
     private lateinit var context: Context
+    private lateinit var mockContext: Context
     private lateinit var launchIntentForPackage: Intent
     private lateinit var mockPackageManager: PackageManager
-    private lateinit var mockActivity: Activity
+
     private val bundleCaptor = slot<Bundle>()
     private val intentCaptor = slot<Intent>()
 
     @Before
     fun init() {
         setupMobileEngageComponent(FakeMobileEngageDependencyContainer())
+
         context = getTargetContext()
+
         mockkStatic(PendingIntent::class)
 
         launchIntentForPackage = Intent()
-        mockPackageManager = mockk(relaxed = true)
-        every { mockPackageManager.getLaunchIntentForPackage(any()) } returns launchIntentForPackage
 
-        mockActivity = mockk(relaxed = true)
-        every { mockActivity.packageManager } returns mockPackageManager
-        every { mockActivity.packageName } returns "com.emarsys.mobileengage.test"
+        mockPackageManager = Mockito.mock(PackageManager::class.java)
+        Mockito.`when`(
+            mockPackageManager.getLaunchIntentForPackage(Mockito.anyString())
+        ).thenReturn(launchIntentForPackage)
+
+        mockContext = Mockito.mock(Context::class.java)
+
+        Mockito.`when`(mockContext.packageManager)
+            .thenReturn(mockPackageManager)
+
+        Mockito.`when`(mockContext.packageName)
+            .thenReturn("com.emarsys.mobileengage.test")
+
         every {
             PendingIntent.getActivity(
-                mockActivity,
+                mockContext,
                 0,
                 launchIntentForPackage,
                 any(),
@@ -100,17 +115,17 @@ class IntentUtilsTest  {
 
     @Test
     fun testCreateLaunchIntent() {
-        if(isBelowUpsideDownCake) {
+        if (isBelowUpsideDownCake) {
             val remoteIntent = Intent()
             val expectedExtras = Bundle()
             expectedExtras.putString("key", "value")
             remoteIntent.putExtras(expectedExtras)
 
-            createLaunchPendingIntent(remoteIntent, mockActivity)
+            createLaunchPendingIntent(remoteIntent, mockContext)
 
             verify {
                 PendingIntent.getActivity(
-                    mockActivity,
+                    mockContext,
                     0,
                     capture(intentCaptor),
                     FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE,
@@ -124,17 +139,17 @@ class IntentUtilsTest  {
 
     @Test
     fun testCreateLaunchIntent_shouldCreatePendingIntentWithApplicationOptionsAboveApiLevel34() {
-        if(isVanillaIceCreamOrHigher) {
+        if (isVanillaIceCreamOrHigher) {
             val remoteIntent = Intent()
             val expectedExtras = Bundle()
             expectedExtras.putString("key", "value")
             remoteIntent.putExtras(expectedExtras)
 
-            createLaunchPendingIntent(remoteIntent, mockActivity)
+            createLaunchPendingIntent(remoteIntent, mockContext)
 
             verify {
                 PendingIntent.getActivity(
-                    mockActivity,
+                    mockContext,
                     0,
                     capture(intentCaptor),
                     FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE,
@@ -142,24 +157,27 @@ class IntentUtilsTest  {
                 )
             }
 
-            bundleCaptor.captured.getInt(BACKGROUND_ACTIVITY_CREATOR_START_MODE_KEY) shouldBe 1
+            bundleCaptor.captured.getInt(
+                BACKGROUND_ACTIVITY_CREATOR_START_MODE_KEY
+            ) shouldBe 1
+
             intentCaptor.captured.extras?.getString("key") shouldBe "value"
         }
     }
 
     @Test
     fun testCreateLaunchIntent_shouldCreatePendingIntentWithApplicationOptionsOnLevel34() {
-        if(isUpsideDownCake) {
+        if (isUpsideDownCake) {
             val remoteIntent = Intent()
             val expectedExtras = Bundle()
             expectedExtras.putString("key", "value")
             remoteIntent.putExtras(expectedExtras)
 
-            createLaunchPendingIntent(remoteIntent, mockActivity)
+            createLaunchPendingIntent(remoteIntent, mockContext)
 
             verify {
                 PendingIntent.getActivity(
-                    mockActivity,
+                    mockContext,
                     0,
                     capture(intentCaptor),
                     FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE,
@@ -167,7 +185,10 @@ class IntentUtilsTest  {
                 )
             }
 
-            bundleCaptor.captured.getBoolean(BACKGROUND_ACTIVITY_START_MODE_KEY) shouldBe true
+            bundleCaptor.captured.getBoolean(
+                BACKGROUND_ACTIVITY_START_MODE_KEY
+            ) shouldBe true
+
             intentCaptor.captured.extras?.getString("key") shouldBe "value"
         }
     }
@@ -175,12 +196,13 @@ class IntentUtilsTest  {
     @Test
     fun testCreateLaunchIntent_withNoBundleInIntent() {
         if (isBelowUpsideDownCake) {
-            createLaunchPendingIntent(Intent(), mockActivity)
+            createLaunchPendingIntent(Intent(), mockContext)
+
             launchIntentForPackage.extras shouldBe null
 
             verify {
                 PendingIntent.getActivity(
-                    mockActivity,
+                    mockContext,
                     0,
                     capture(intentCaptor),
                     FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE,
@@ -195,12 +217,13 @@ class IntentUtilsTest  {
     @Test
     fun testCreateLaunchIntent_withNoBundleInIntent_aboveApiLevel34() {
         if (isVanillaIceCreamOrHigher) {
-            createLaunchPendingIntent(Intent(), mockActivity)
+            createLaunchPendingIntent(Intent(), mockContext)
+
             launchIntentForPackage.extras shouldBe null
 
             verify {
                 PendingIntent.getActivity(
-                    mockActivity,
+                    mockContext,
                     0,
                     capture(intentCaptor),
                     FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE,
@@ -208,7 +231,10 @@ class IntentUtilsTest  {
                 )
             }
 
-            bundleCaptor.captured.getInt(BACKGROUND_ACTIVITY_CREATOR_START_MODE_KEY) shouldBe 1
+            bundleCaptor.captured.getInt(
+                BACKGROUND_ACTIVITY_CREATOR_START_MODE_KEY
+            ) shouldBe 1
+
             intentCaptor.captured.extras shouldBe null
         }
     }
@@ -216,12 +242,13 @@ class IntentUtilsTest  {
     @Test
     fun testCreateLaunchIntent_withNoBundleInIntent_onApiLevel34() {
         if (isUpsideDownCake) {
-            createLaunchPendingIntent(Intent(), mockActivity)
+            createLaunchPendingIntent(Intent(), mockContext)
+
             launchIntentForPackage.extras shouldBe null
 
             verify {
                 PendingIntent.getActivity(
-                    mockActivity,
+                    mockContext,
                     0,
                     capture(intentCaptor),
                     FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE,
@@ -229,15 +256,22 @@ class IntentUtilsTest  {
                 )
             }
 
-            bundleCaptor.captured.getBoolean(BACKGROUND_ACTIVITY_START_MODE_KEY) shouldBe true
+            bundleCaptor.captured.getBoolean(
+                BACKGROUND_ACTIVITY_START_MODE_KEY
+            ) shouldBe true
+
             intentCaptor.captured.extras shouldBe null
         }
     }
 
     @Test
     fun testCreateLaunchIntent_whenLaunchIntentForPackageIsNull() {
-        every { mockPackageManager.getLaunchIntentForPackage(any()) } returns null
-        val result = createLaunchPendingIntent(Intent(), mockActivity)
+        Mockito.`when`(
+            mockPackageManager.getLaunchIntentForPackage(Mockito.anyString())
+        ).thenReturn(null)
+
+        val result = createLaunchPendingIntent(Intent(), mockContext)
+
         result shouldBe null
     }
 
@@ -248,8 +282,11 @@ class IntentUtilsTest  {
             notificationData,
             "action"
         )
+
         resultIntent.action shouldBe "action"
+
         val payload = resultIntent.getParcelableExtra<NotificationData>("payload")
+
         payload shouldBe notificationData
     }
 
@@ -260,6 +297,7 @@ class IntentUtilsTest  {
             notificationData,
             null
         )
+
         resultIntent.action shouldBe null
     }
 }
