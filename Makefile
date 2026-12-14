@@ -57,7 +57,7 @@ test-android-firebase-emulator-api29: check-env ## run Android Instrumented test
        --type instrumentation \
        --app ./sample/build/outputs/apk/androidTest/debug/sample-debug-androidTest.apk \
        --test ./$(MODULE_NAME)/build/outputs/apk/androidTest/debug/$(MODULE_NAME)-debug-androidTest.apk \
-       --device model=SmallPhone.arm,version=29,locale=en,orientation=portrait \
+       --device model=MediumPhone.arm,version=29,locale=en,orientation=portrait \
        --client-details matrixLabel="Android Emarsys SDK - virtual devices"
 
 test-android-firebase-emulator-api35: check-env ## run Android Instrumented tests on API 35 emulator on Firebase Test Lab
@@ -65,7 +65,7 @@ test-android-firebase-emulator-api35: check-env ## run Android Instrumented test
        --type instrumentation \
        --app ./sample/build/outputs/apk/androidTest/debug/sample-debug-androidTest.apk \
        --test ./$(MODULE_NAME)/build/outputs/apk/androidTest/debug/$(MODULE_NAME)-debug-androidTest.apk \
-       --device model=SmallPhone.arm,version=35,locale=en,orientation=portrait \
+       --device model=MediumPhone.arm,version=35,locale=en,orientation=portrait \
        --client-details matrixLabel="Android Emarsys SDK - virtual devices"
 
 test-android-firebase: check-env ## run Android Instrumented tests on real devices on Firebase Test Lab
