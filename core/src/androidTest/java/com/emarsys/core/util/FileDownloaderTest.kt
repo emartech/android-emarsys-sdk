@@ -3,15 +3,16 @@ package com.emarsys.core.util
 import android.content.Context
 import com.emarsys.core.concurrency.ConcurrentHandlerHolderFactory
 import com.emarsys.core.handler.ConcurrentHandlerHolder
+import com.emarsys.core.testUtil.HttpsMockServerRule
 import com.emarsys.testUtil.FileTestUtils
 import com.emarsys.testUtil.InstrumentationRegistry.Companion.getTargetContext
 import com.emarsys.testUtil.RetryUtils
 import com.emarsys.testUtil.TestUrls.LARGE_IMAGE
-import com.emarsys.testUtil.TestUrls.customResponse
 import com.emarsys.testUtil.rules.RetryRule
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import mockwebserver3.MockResponse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -28,6 +29,10 @@ class FileDownloaderTest  {
     @Rule
     @JvmField
     val retryRule: RetryRule = RetryUtils.retryRule
+
+    @Rule
+    @JvmField
+    val mockServer = HttpsMockServerRule()
 
     private lateinit var context: Context
     private lateinit var fileDownloader: FileDownloader
@@ -54,7 +59,8 @@ class FileDownloaderTest  {
     @Test
 
     fun testDownload_shouldReturnNull_whenResourceDoesNotExist() {
-        val result = fileDownloader.download(customResponse(404))
+        mockServer.server.enqueue(MockResponse(code = 404))
+        val result = fileDownloader.download(mockServer.url())
         result shouldBe null
     }
 
