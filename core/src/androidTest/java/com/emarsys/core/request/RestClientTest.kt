@@ -12,13 +12,15 @@ import com.emarsys.core.request.model.RequestModel
 import com.emarsys.core.request.model.RequestResult
 import com.emarsys.core.request.model.asRequestResult
 import com.emarsys.core.response.ResponseHandlersProcessor
+import com.emarsys.core.testUtil.HttpsMockServerRule
 import com.emarsys.core.testUtil.RequestModelTestUtils
 import com.emarsys.testUtil.ConnectionTestUtils
 import com.emarsys.testUtil.InstrumentationRegistry
-import com.emarsys.testUtil.TestUrls
 import com.emarsys.testUtil.mockito.whenever
 import io.kotest.matchers.shouldBe
+import mockwebserver3.MockResponse
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
@@ -28,6 +30,10 @@ import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
 
 class RestClientTest  {
+
+    @Rule
+    @JvmField
+    val mockServer = HttpsMockServerRule()
 
     private lateinit var client: RestClient
     private lateinit var latch: CountDownLatch
@@ -70,7 +76,8 @@ class RestClientTest  {
     @Test
     fun testSendRequest_requestDoneSuccessfully() {
         val handler = FakeCompletionHandler(latch)
-        val model = RequestModelTestUtils.createRequestModel(RequestMethod.GET)
+        mockServer.server.enqueue(MockResponse(code = 200))
+        val model = RequestModelTestUtils.createRequestModel(RequestMethod.GET, mockServer.url())
 
         client.execute(model, handler)
 
@@ -82,7 +89,8 @@ class RestClientTest  {
     @Test
     fun testSendRequest_callbackWithResponseModel() {
         val handler = FakeCompletionHandler(latch)
-        val model = RequestModelTestUtils.createRequestModel(url = TestUrls.customResponse(405))
+        mockServer.server.enqueue(MockResponse(code = 405))
+        val model = RequestModelTestUtils.createRequestModel(url = mockServer.url())
 
         client.execute(model, handler)
 

@@ -17,6 +17,8 @@ dependencies {
     implementation(libs.androidx.activity)
     implementation(libs.startup.runtime)
     androidTestImplementation(project(":testUtils"))
+    androidTestImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation(libs.okhttp.tls)
 
     coreLibraryDesugaring(libs.android.tools.desugar)
 }

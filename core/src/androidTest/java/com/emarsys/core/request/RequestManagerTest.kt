@@ -19,6 +19,8 @@ import com.emarsys.core.request.factory.CoreCompletionHandlerMiddlewareProvider
 import com.emarsys.core.request.model.RequestMethod
 import com.emarsys.core.request.model.RequestModel
 import com.emarsys.core.shard.ShardModel
+import com.emarsys.core.testUtil.HttpsMockServerRule
+import com.emarsys.core.testUtil.RequestModelTestUtils.PLACEHOLDER_URL
 import com.emarsys.core.worker.DefaultWorker
 import com.emarsys.core.worker.DelegatorCompletionHandlerProvider
 import com.emarsys.core.worker.Worker
@@ -27,14 +29,13 @@ import com.emarsys.testUtil.DatabaseTestUtils.deleteCoreDatabase
 import com.emarsys.testUtil.InstrumentationRegistry.Companion.getTargetContext
 import com.emarsys.testUtil.ReflectionTestUtils
 import com.emarsys.testUtil.RetryUtils
-import com.emarsys.testUtil.TestUrls.DENNA_ECHO
-import com.emarsys.testUtil.TestUrls.customResponse
 import com.emarsys.testUtil.mockito.ThreadSpy
 import com.emarsys.testUtil.rules.RetryRule
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import mockwebserver3.MockResponse
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -56,6 +57,10 @@ class RequestManagerTest  {
     @Rule
     @JvmField
     val retryRule: RetryRule = RetryUtils.retryRule
+
+    @Rule
+    @JvmField
+    val mockServer = HttpsMockServerRule()
 
     private lateinit var manager: RequestManager
     private lateinit var requestModel: RequestModel
@@ -156,7 +161,7 @@ class RequestManagerTest  {
         headers["accept"] = "application/json"
         headers["content"] = "application/x-www-form-urlencoded"
         requestModel = RequestModel.Builder(timestampProvider, uuidProvider)
-            .url(DENNA_ECHO)
+            .url(PLACEHOLDER_URL)
             .method(RequestMethod.GET)
             .headers(headers)
             .build()
@@ -212,6 +217,10 @@ class RequestManagerTest  {
     @Test
 
     fun testSubmit_withRequestModel_Success() {
+        mockServer.server.enqueue(MockResponse(code = 200))
+        requestModel =
+            RequestModel.Builder(timestampProvider, uuidProvider).url(mockServer.url())
+                .method(RequestMethod.GET).build()
         whenever(mockConnectionWatchDog.isConnected).thenReturn(true, false)
         whenever(mockRequestRepository.isEmpty()).thenReturn(false, false, true)
         whenever(
@@ -303,8 +312,9 @@ class RequestManagerTest  {
     @Test
 
     fun testError_callbackWithResponseContainsRequestModel() {
+        mockServer.server.enqueue(MockResponse(code = 405))
         requestModel =
-            RequestModel.Builder(timestampProvider, uuidProvider).url(customResponse(405))
+            RequestModel.Builder(timestampProvider, uuidProvider).url(mockServer.url())
                 .method(RequestMethod.GET).build()
         whenever(mockConnectionWatchDog.isConnected).thenReturn(true, false)
         whenever(mockRequestRepository.isEmpty()).thenReturn(false, false, true)

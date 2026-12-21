@@ -17,23 +17,30 @@ import com.emarsys.core.request.model.RequestModel
 import com.emarsys.core.request.model.RequestModelRepository
 import com.emarsys.core.shard.ShardModel
 import com.emarsys.core.shard.ShardModelRepository
+import com.emarsys.core.testUtil.HttpsMockServerRule
 import com.emarsys.core.worker.DefaultWorker
 import com.emarsys.core.worker.Worker
-import com.emarsys.testUtil.ConnectionTestUtils.checkConnection
 import com.emarsys.testUtil.DatabaseTestUtils.deleteCoreDatabase
 import com.emarsys.testUtil.InstrumentationRegistry.Companion.getTargetContext
-import com.emarsys.testUtil.TestUrls.DENNA_ECHO
 import io.kotest.matchers.shouldBe
+import mockwebserver3.MockResponse
+import mockwebserver3.RecordedRequest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import java.util.concurrent.CountDownLatch
 
-class RequestManagerDennaTest  {
+class RequestManagerHttpTest {
+
+    @Rule
+    @JvmField
+    val mockServer = HttpsMockServerRule()
+
     private lateinit var manager: RequestManager
     private lateinit var headers: MutableMap<String, String>
     private lateinit var model: RequestModel
@@ -60,7 +67,6 @@ class RequestManagerDennaTest  {
         }
         requestModelMappers.add(mockRequestModelMapper)
         val context = getTargetContext()
-        checkConnection(context)
         concurrentHandlerHolder = ConcurrentHandlerHolderFactory.create()
         val connectionWatchDog = ConnectionWatchDog(context, concurrentHandlerHolder)
         val coreDbHelper = CoreDbHelper(context, mutableMapOf())
@@ -116,60 +122,24 @@ class RequestManagerDennaTest  {
 
     @Test
     fun testGet() {
-        model = RequestModel.Builder(timestampProvider, uuidProvider).url(DENNA_ECHO)
-            .method(RequestMethod.GET).headers(
-                headers
-            ).build()
+        submitAndAwait(RequestMethod.GET)
 
-        manager.submit(model, null)
-        latch.await()
-
-        fakeCompletionHandler.exception shouldBe null
-        fakeCompletionHandler.onErrorCount.toLong() shouldBe 0
-        fakeCompletionHandler.onSuccessCount.toLong() shouldBe 1
-        fakeCompletionHandler.successResponseModel!!.statusCode.toLong() shouldBe 200
-        val responseJson = JSONObject(fakeCompletionHandler.successResponseModel!!.body!!)
-        val headers = responseJson["headers"] as JSONObject
-        headers["Header1".lowercase()] shouldBe "value1"
-        headers["Header2".lowercase()] shouldBe "value2"
-        headers["Accept".lowercase()] shouldBe "application/json"
-        headers["Content".lowercase()] shouldBe "application/x-www-form-urlencoded"
-        responseJson["method"] shouldBe "GET"
-
-        responseJson.has("body") shouldBe false
+        assertRequest("GET").bodySize shouldBe 0
     }
 
     @Test
     fun testPost() {
-        val deepPayload = HashMap<String, Any>()
-        deepPayload["deep1"] = "deepValue1"
-        deepPayload["deep2"] = "deepValue2"
-        val payload = HashMap<String, Any?>()
-        payload["key1"] = "val1"
-        payload["key2"] = "val2"
-        payload["key3"] = "val3"
-        payload["key4"] = 4
-        payload["deepKey"] = deepPayload
-        model = RequestModel.Builder(timestampProvider, uuidProvider).url(DENNA_ECHO)
-            .method(RequestMethod.POST).headers(
-                headers
-            ).payload(payload).build()
+        val payload = mapOf(
+            "key1" to "val1",
+            "key2" to "val2",
+            "key3" to "val3",
+            "key4" to 4,
+            "deepKey" to mapOf("deep1" to "deepValue1", "deep2" to "deepValue2")
+        )
+        submitAndAwait(RequestMethod.POST, payload)
 
-        manager.submit(model, null)
-        latch.await()
-
-        fakeCompletionHandler.exception shouldBe null
-        fakeCompletionHandler.onErrorCount.toLong() shouldBe 0
-        fakeCompletionHandler.onSuccessCount.toLong() shouldBe 1
-        fakeCompletionHandler.successResponseModel!!.statusCode.toLong() shouldBe 200
-        val responseJson = JSONObject(fakeCompletionHandler.successResponseModel!!.body!!)
-        val headers = responseJson.getJSONObject("headers")
-        val body = responseJson.getJSONObject("body")
-        headers["Header1".lowercase()] shouldBe "value1"
-        headers["Header2".lowercase()] shouldBe "value2"
-        headers["Accept".lowercase()] shouldBe "application/json"
-        headers["Content".lowercase()] shouldBe "application/x-www-form-urlencoded"
-        responseJson["method"] shouldBe "POST"
+        val request = assertRequest("POST")
+        val body = JSONObject(request.body!!.utf8())
         body["key1"] shouldBe "val1"
         body["key2"] shouldBe "val2"
         body["key3"] shouldBe "val3"
@@ -181,45 +151,41 @@ class RequestManagerDennaTest  {
 
     @Test
     fun testPut() {
-        model = RequestModel.Builder(timestampProvider, uuidProvider).url(DENNA_ECHO)
-            .method(RequestMethod.PUT).headers(
-                headers
-            ).build()
-        manager.submit(model, null)
-        latch.await()
-        fakeCompletionHandler.exception shouldBe null
-        fakeCompletionHandler.onErrorCount.toLong() shouldBe 0
-        fakeCompletionHandler.onSuccessCount.toLong() shouldBe 1
-        fakeCompletionHandler.successResponseModel!!.statusCode.toLong() shouldBe 200
-        val responseJson = JSONObject(fakeCompletionHandler.successResponseModel!!.body!!)
-        val headers = responseJson.getJSONObject("headers")
-        headers["Header1".lowercase()] shouldBe "value1"
-        headers["Header2".lowercase()] shouldBe "value2"
-        headers["Accept".lowercase()] shouldBe "application/json"
-        headers["Content".lowercase()] shouldBe "application/x-www-form-urlencoded"
-        responseJson["method"] shouldBe "PUT"
-        responseJson.has("body") shouldBe false
+        submitAndAwait(RequestMethod.PUT)
+
+        assertRequest("PUT").bodySize shouldBe 0
     }
 
     @Test
     fun testDelete() {
-        model = RequestModel.Builder(timestampProvider, uuidProvider).url(DENNA_ECHO)
-            .method(RequestMethod.DELETE).headers(
-                headers
-            ).build()
+        submitAndAwait(RequestMethod.DELETE)
+
+        assertRequest("DELETE").bodySize shouldBe 0
+    }
+
+    private fun submitAndAwait(method: RequestMethod, payload: Map<String, Any?>? = null) {
+        mockServer.server.enqueue(MockResponse(code = 200))
+        val builder = RequestModel.Builder(timestampProvider, uuidProvider).url(mockServer.url())
+            .method(method).headers(headers)
+        payload?.let { builder.payload(it) }
+        model = builder.build()
+
         manager.submit(model, null)
         latch.await()
+
         fakeCompletionHandler.exception shouldBe null
         fakeCompletionHandler.onErrorCount.toLong() shouldBe 0
         fakeCompletionHandler.onSuccessCount.toLong() shouldBe 1
         fakeCompletionHandler.successResponseModel!!.statusCode.toLong() shouldBe 200
-        val responseJson = JSONObject(fakeCompletionHandler.successResponseModel!!.body!!)
-        val headers = responseJson.getJSONObject("headers")
-        headers["Header1".lowercase()] shouldBe "value1"
-        headers["Header2".lowercase()] shouldBe "value2"
-        headers["Accept".lowercase()] shouldBe "application/json"
-        headers["Content".lowercase()] shouldBe "application/x-www-form-urlencoded"
-        responseJson["method"] shouldBe "DELETE"
-        responseJson.has("body") shouldBe false
+    }
+
+    private fun assertRequest(expectedMethod: String): RecordedRequest {
+        val request = mockServer.server.takeRequest()
+        request.method shouldBe expectedMethod
+        request.headers["Header1"] shouldBe "value1"
+        request.headers["Header2"] shouldBe "value2"
+        request.headers["Accept"] shouldBe "application/json"
+        request.headers["Content"] shouldBe "application/x-www-form-urlencoded"
+        return request
     }
 }
