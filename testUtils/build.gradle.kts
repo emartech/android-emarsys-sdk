@@ -71,6 +71,10 @@ dependencies {
     api(libs.mockk.agent)
 
     coreLibraryDesugaring(libs.android.tools.desugar)
+
+    constraints {
+        api("io.github.classgraph:classgraph:4.8.201")
+    }
 }
 configurations {
     api {
