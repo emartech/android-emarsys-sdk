@@ -34,6 +34,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class RequestManagerHttpTest {
 
@@ -68,7 +69,9 @@ class RequestManagerHttpTest {
         requestModelMappers.add(mockRequestModelMapper)
         val context = getTargetContext()
         concurrentHandlerHolder = ConcurrentHandlerHolderFactory.create()
-        val connectionWatchDog = ConnectionWatchDog(context, concurrentHandlerHolder)
+        val connectionWatchDog: ConnectionWatchDog = mock {
+            on { isConnected } doAnswer { true }
+        }
         val coreDbHelper = CoreDbHelper(context, mutableMapOf())
         val requestRepository: Repository<RequestModel, SqlSpecification> =
             RequestModelRepository(coreDbHelper, concurrentHandlerHolder)
@@ -171,7 +174,7 @@ class RequestManagerHttpTest {
         model = builder.build()
 
         manager.submit(model, null)
-        latch.await()
+        latch.await(10, TimeUnit.SECONDS) shouldBe true
 
         fakeCompletionHandler.exception shouldBe null
         fakeCompletionHandler.onErrorCount.toLong() shouldBe 0
@@ -180,7 +183,9 @@ class RequestManagerHttpTest {
     }
 
     private fun assertRequest(expectedMethod: String): RecordedRequest {
-        val request = mockServer.server.takeRequest()
+        val request = checkNotNull(mockServer.server.takeRequest(10, TimeUnit.SECONDS)) {
+            "The mock server did not receive a request"
+        }
         request.method shouldBe expectedMethod
         request.headers["Header1"] shouldBe "value1"
         request.headers["Header2"] shouldBe "value2"
